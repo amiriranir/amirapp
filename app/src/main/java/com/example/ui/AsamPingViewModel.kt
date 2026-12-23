@@ -1,0 +1,771 @@
+package com.example.ui
+
+import android.app.Application
+import android.content.Intent
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.data.ActivationCodeValidator
+import com.example.data.ApiResult
+import com.example.data.AppLanguage
+import com.example.data.AppRoute
+import com.example.data.AppStrings
+import com.example.data.AsamPingApiClient
+import com.example.data.ConnectionTelemetry
+import com.example.data.Localization
+import com.example.data.NetworkPathType
+import com.example.data.SecureTokenStore
+import com.example.data.ServerProbeResult
+import com.example.data.ServerTab
+import com.example.data.SpeedTestPhase
+import com.example.data.SpeedTestProfile
+import com.example.data.SpeedTestUiState
+import com.example.data.SubscriptionInfo
+import com.example.data.VpnConnectionState
+import com.example.data.VpnServerItem
+import com.example.diagnostics.NetworkSpeedTestEngine
+import com.example.vpn.AsamPingVpnService
+import com.example.vpn.ServerLatencyProber
+import com.example.vpn.VpnConfigParser
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+
+data class MainUiState(
+    val language: AppLanguage = AppLanguage.FA,
+    val route: AppRoute = AppRoute.HOME,
+    val previousRoute: AppRoute = AppRoute.HOME,
+    val isAuthenticated: Boolean = false,
+    val subscription: SubscriptionInfo? = null,
+    val serverNotice: String = "",
+    val servers: List<VpnServerItem> = emptyList(),
+    val selectedServerId: String? = null,
+    val selectedServerTab: ServerTab = ServerTab.PREMIUM,
+    val autoSelectServer: Boolean = true,
+    val isSyncingSubscription: Boolean = false,
+    val isLoadingServers: Boolean = false,
+    val isActivating: Boolean = false,
+    val isRevoking: Boolean = false,
+    val activationInput: String = "",
+    val activationError: String? = null,
+    val bannerMessage: String? = null,
+    val bannerIsError: Boolean = false,
+    val showNoticeDialog: Boolean = false,
+    val showRevokeDialog: Boolean = false,
+    val showAboutDialog: Boolean = false,
+    val telemetry: ConnectionTelemetry = ConnectionTelemetry(),
+    val speedTest: SpeedTestUiState = SpeedTestUiState(),
+) {
+    val strings: AppStrings get() = Localization.forLanguage(language)
+    val selectedServer: VpnServerItem?
+        get() = servers.firstOrNull { it.config.id == selectedServerId } ?: servers.firstOrNull()
+}
+
+class AsamPingViewModel(application: Application) : AndroidViewModel(application) {
+    private val tokenStore = SecureTokenStore(application)
+    private val apiClient = AsamPingApiClient()
+    private val prober = ServerLatencyProber()
+    private val speedTestEngine = NetworkSpeedTestEngine(application)
+
+    private var syncLoopJob: Job? = null
+    private var speedTestJob: Job? = null
+    private var isForegroundVisible = false
+
+    private val _uiState = MutableStateFlow(
+        MainUiState(
+            language = tokenStore.readLanguage(),
+            autoSelectServer = tokenStore.readAutoSelectServer(),
+            selectedServerId = tokenStore.readSelectedServerId(),
+            isAuthenticated = tokenStore.readAccessToken() != null,
+            speedTest = SpeedTestUiState(
+                networkPath = speedTestEngine.detectNetworkPath(),
+                isVpnTransportActive = speedTestEngine.detectNetworkPath() == NetworkPathType.VPN_TUNNEL,
+                lastResult = tokenStore.readLastSpeedTest(),
+            ),
+        ),
+    )
+    val uiState: StateFlow<MainUiState> = _uiState.asStateFlow()
+
+    init {
+        AsamPingVpnService.refreshEngineAvailability(application)
+        viewModelScope.launch {
+            AsamPingVpnService.telemetry.collect { telemetry ->
+                _uiState.update { state ->
+                    val errBanner = telemetry.errorMessage?.let { mapVpnErrorCode(it, state.strings) }
+                    state.copy(
+                        telemetry = telemetry,
+                        bannerMessage = if (telemetry.state == VpnConnectionState.FAILED && errBanner != null) {
+                            errBanner
+                        } else {
+                            state.bannerMessage
+                        },
+                        bannerIsError = if (telemetry.state == VpnConnectionState.FAILED && errBanner != null) {
+                            true
+                        } else {
+                            state.bannerIsError
+                        },
+                    )
+                }
+            }
+        }
+
+        if (_uiState.value.isAuthenticated) {
+            refreshSubscriptionAndMaybeServers(fetchServers = true)
+        }
+    }
+
+    fun onAppStart() {
+        isForegroundVisible = true
+        AsamPingVpnService.refreshEngineAvailability(getApplication())
+        refreshSpeedTestNetworkPath()
+        if (_uiState.value.isAuthenticated) {
+            refreshSubscription(silent = true)
+            startPeriodicSyncLoop()
+        }
+    }
+
+    fun onAppStop() {
+        isForegroundVisible = false
+        syncLoopJob?.cancel()
+        syncLoopJob = null
+    }
+
+    private fun startPeriodicSyncLoop() {
+        syncLoopJob?.cancel()
+        syncLoopJob = viewModelScope.launch {
+            while (isActive && isForegroundVisible) {
+                delay(120_000L)
+                val state = _uiState.value
+                if (state.isAuthenticated &&
+                    !state.isSyncingSubscription &&
+                    !state.isActivating &&
+                    !state.isRevoking
+                ) {
+                    refreshSubscription(silent = true)
+                }
+            }
+        }
+    }
+
+    fun navigateTo(route: AppRoute) {
+        val current = _uiState.value.route
+        if (current == route) return
+        if (route == AppRoute.DIAGNOSTICS) {
+            refreshSpeedTestNetworkPath()
+        }
+        _uiState.update {
+            it.copy(
+                previousRoute = current,
+                route = route,
+                bannerMessage = null,
+            )
+        }
+    }
+
+    fun navigateBack(): Boolean {
+        val state = _uiState.value
+        return when (state.route) {
+            AppRoute.DIAGNOSTICS -> {
+                cancelSpeedTest()
+                val target = if (state.previousRoute == AppRoute.DIAGNOSTICS) AppRoute.SETTINGS else state.previousRoute
+                _uiState.update { it.copy(route = target) }
+                true
+            }
+            AppRoute.ACTIVATION -> {
+                _uiState.update { it.copy(route = AppRoute.ACCESS_SELECTION, activationError = null) }
+                true
+            }
+            AppRoute.ACCESS_SELECTION -> {
+                val target = if (state.isAuthenticated) AppRoute.HOME else return false
+                _uiState.update { it.copy(route = target) }
+                true
+            }
+            AppRoute.SERVERS, AppRoute.SUBSCRIPTION, AppRoute.DEVICES, AppRoute.SETTINGS -> {
+                _uiState.update { it.copy(route = AppRoute.HOME) }
+                true
+            }
+            AppRoute.HOME -> false
+        }
+    }
+
+    fun toggleLanguage(language: AppLanguage) {
+        tokenStore.saveLanguage(language)
+        _uiState.update { it.copy(language = language) }
+    }
+
+    fun setServerTab(tab: ServerTab) {
+        _uiState.update { it.copy(selectedServerTab = tab) }
+    }
+
+    fun setAutoSelectServer(enabled: Boolean) {
+        tokenStore.saveAutoSelectServer(enabled)
+        _uiState.update { it.copy(autoSelectServer = enabled) }
+        if (enabled) {
+            pickBestReachableServer()
+        }
+    }
+
+    fun selectServer(serverId: String) {
+        tokenStore.saveSelectedServerId(serverId)
+        tokenStore.saveAutoSelectServer(false)
+        _uiState.update {
+            it.copy(
+                selectedServerId = serverId,
+                autoSelectServer = false,
+            )
+        }
+    }
+
+    fun updateActivationInput(raw: String) {
+        val normalized = ActivationCodeValidator.normalize(raw)
+        _uiState.update { it.copy(activationInput = normalized, activationError = null) }
+    }
+
+    fun pasteActivationCode(raw: String) {
+        val normalized = ActivationCodeValidator.normalize(raw)
+        _uiState.update {
+            it.copy(
+                activationInput = normalized,
+                activationError = null,
+                bannerMessage = if (normalized.isNotEmpty()) it.strings.activationPasteSuccess else null,
+                bannerIsError = false,
+            )
+        }
+    }
+
+    fun submitActivationCode() {
+        val state = _uiState.value
+        val code = ActivationCodeValidator.normalizeForValidation(state.activationInput)
+        if (!ActivationCodeValidator.isValid(code)) {
+            _uiState.update { it.copy(activationError = it.strings.activationInvalidCode) }
+            return
+        }
+        if (state.isActivating) return
+
+        viewModelScope.launch {
+            _uiState.update { it.copy(isActivating = true, activationError = null, bannerMessage = null) }
+            when (val res = apiClient.exchangeActivationCode(code)) {
+                is ApiResult.Success -> {
+                    val saved = tokenStore.saveAccessToken(res.data.token)
+                    if (!saved) {
+                        _uiState.update {
+                            it.copy(
+                                isActivating = false,
+                                activationError = it.strings.errServer,
+                            )
+                        }
+                        return@launch
+                    }
+                    // Clear activation code immediately after successful exchange
+                    _uiState.update {
+                        it.copy(
+                            isActivating = false,
+                            activationInput = "",
+                            activationError = null,
+                            isAuthenticated = true,
+                            route = AppRoute.HOME,
+                        )
+                    }
+                    startPeriodicSyncLoop()
+                    refreshSubscriptionAndMaybeServers(fetchServers = true)
+                }
+                is ApiResult.Unauthorized -> {
+                    _uiState.update {
+                        it.copy(
+                            isActivating = false,
+                            activationError = it.strings.activationInvalidCode,
+                        )
+                    }
+                }
+                is ApiResult.IncompatibleConfig -> {
+                    _uiState.update {
+                        it.copy(
+                            isActivating = false,
+                            activationError = res.message ?: it.strings.errIncompatible,
+                        )
+                    }
+                }
+                is ApiResult.ServerError -> {
+                    _uiState.update {
+                        it.copy(
+                            isActivating = false,
+                            activationError = res.message ?: it.strings.errServer,
+                        )
+                    }
+                }
+                is ApiResult.NetworkError -> {
+                    val msg = when {
+                        res.isTlsError -> _uiState.value.strings.errTls
+                        res.isTimeout -> _uiState.value.strings.errTimeout
+                        else -> _uiState.value.strings.errNetwork
+                    }
+                    _uiState.update { it.copy(isActivating = false, activationError = msg) }
+                }
+                is ApiResult.InvalidResponse -> {
+                    _uiState.update {
+                        it.copy(
+                            isActivating = false,
+                            activationError = it.strings.errServer,
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    fun refreshSubscriptionAndMaybeServers(fetchServers: Boolean = false) {
+        refreshSubscription(silent = false)
+        if (fetchServers) {
+            fetchAndProbeServers()
+        }
+    }
+
+    fun refreshSubscription(silent: Boolean = false) {
+        val token = tokenStore.readAccessToken() ?: return
+        if (_uiState.value.isSyncingSubscription) return
+
+        viewModelScope.launch {
+            if (!silent) {
+                _uiState.update { it.copy(isSyncingSubscription = true) }
+            }
+            when (val res = apiClient.fetchServices(token)) {
+                is ApiResult.Success -> {
+                    val sub = res.data.service
+                    _uiState.update {
+                        it.copy(
+                            isSyncingSubscription = false,
+                            subscription = sub,
+                            serverNotice = res.data.notice,
+                        )
+                    }
+                    if (!sub.active && isVpnActive()) {
+                        stopVpn()
+                        showBanner(_uiState.value.strings.errInactiveSub, isError = true)
+                    }
+                }
+                is ApiResult.Unauthorized -> {
+                    handleSessionInvalidated()
+                }
+                is ApiResult.NetworkError -> {
+                    _uiState.update { it.copy(isSyncingSubscription = false) }
+                    if (!silent) {
+                        val msg = when {
+                            res.isTlsError -> _uiState.value.strings.errTls
+                            res.isTimeout -> _uiState.value.strings.errTimeout
+                            else -> _uiState.value.strings.errNetwork
+                        }
+                        showBanner(msg, isError = true)
+                    }
+                }
+                is ApiResult.IncompatibleConfig -> {
+                    _uiState.update { it.copy(isSyncingSubscription = false) }
+                    if (!silent) showBanner(res.message ?: _uiState.value.strings.errIncompatible, true)
+                }
+                is ApiResult.ServerError -> {
+                    _uiState.update { it.copy(isSyncingSubscription = false) }
+                    if (!silent) showBanner(res.message ?: _uiState.value.strings.errServer, true)
+                }
+                is ApiResult.InvalidResponse -> {
+                    _uiState.update { it.copy(isSyncingSubscription = false) }
+                    if (!silent) showBanner(_uiState.value.strings.errServer, true)
+                }
+            }
+        }
+    }
+
+    fun fetchAndProbeServers() {
+        val token = tokenStore.readAccessToken()
+        if (token == null) {
+            showBanner(_uiState.value.strings.activateFirstDesc, isError = false)
+            return
+        }
+        if (_uiState.value.isLoadingServers) return
+
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoadingServers = true, bannerMessage = null) }
+            when (val res = apiClient.fetchConnectConfigs(token)) {
+                is ApiResult.Success -> {
+                    val sub = res.data.service
+                    val parsed = VpnConfigParser.parseAll(res.data.links)
+                    val initialItems = parsed.map {
+                        VpnServerItem(config = it, probe = ServerProbeResult(probing = true))
+                    }
+                    val chosenId = resolveSelectedServerId(initialItems.map { it.config.id })
+
+                    _uiState.update {
+                        it.copy(
+                            subscription = sub,
+                            serverNotice = res.data.notice,
+                            servers = initialItems,
+                            selectedServerId = chosenId,
+                            isLoadingServers = parsed.isNotEmpty(),
+                        )
+                    }
+
+                    if (!sub.active) {
+                        if (isVpnActive()) stopVpn()
+                        showBanner(_uiState.value.strings.errInactiveSub, true)
+                        _uiState.update { it.copy(isLoadingServers = false) }
+                        return@launch
+                    }
+
+                    if (parsed.isEmpty()) {
+                        showBanner(_uiState.value.strings.errNoConfig, true)
+                        _uiState.update { it.copy(isLoadingServers = false) }
+                        return@launch
+                    }
+
+                    prober.probeServers(parsed) { id, probeResult ->
+                        _uiState.update { state ->
+                            val updated = state.servers.map { item ->
+                                if (item.config.id == id) item.copy(probe = probeResult) else item
+                            }
+                            state.copy(servers = updated)
+                        }
+                    }
+
+                    _uiState.update { it.copy(isLoadingServers = false) }
+                    if (_uiState.value.autoSelectServer) {
+                        pickBestReachableServer()
+                    }
+                }
+                is ApiResult.Unauthorized -> {
+                    _uiState.update { it.copy(isLoadingServers = false) }
+                    handleSessionInvalidated()
+                }
+                is ApiResult.IncompatibleConfig -> {
+                    _uiState.update { it.copy(isLoadingServers = false) }
+                    showBanner(res.message ?: _uiState.value.strings.errIncompatible, true)
+                }
+                is ApiResult.NetworkError -> {
+                    _uiState.update { it.copy(isLoadingServers = false) }
+                    val msg = when {
+                        res.isTlsError -> _uiState.value.strings.errTls
+                        res.isTimeout -> _uiState.value.strings.errTimeout
+                        else -> _uiState.value.strings.errNetwork
+                    }
+                    showBanner(msg, true)
+                }
+                is ApiResult.ServerError -> {
+                    _uiState.update { it.copy(isLoadingServers = false) }
+                    showBanner(res.message ?: _uiState.value.strings.errServer, true)
+                }
+                is ApiResult.InvalidResponse -> {
+                    _uiState.update { it.copy(isLoadingServers = false) }
+                    showBanner(_uiState.value.strings.errServer, true)
+                }
+            }
+        }
+    }
+
+    private fun resolveSelectedServerId(availableIds: List<String>): String? {
+        val current = _uiState.value.selectedServerId
+        return when {
+            current != null && current in availableIds -> current
+            else -> availableIds.firstOrNull()
+        }
+    }
+
+    private fun pickBestReachableServer() {
+        val best = _uiState.value.servers
+            .filter { it.probe.reachable && it.probe.latencyMs != null }
+            .minByOrNull { it.probe.latencyMs ?: Int.MAX_VALUE }
+            ?: return
+        tokenStore.saveSelectedServerId(best.config.id)
+        _uiState.update { it.copy(selectedServerId = best.config.id) }
+    }
+
+    fun isVpnActive(): Boolean {
+        val st = _uiState.value.telemetry.state
+        return st == VpnConnectionState.CONNECTED || st == VpnConnectionState.CONNECTING
+    }
+
+    /**
+     * Initiates a real VPN start after permission has been granted in Activity.
+     * Never fakes a connected state if libv2ray.aar is missing or backend returns no configs.
+     */
+    fun connectSelectedServer() {
+        val state = _uiState.value
+        if (!state.isAuthenticated) {
+            navigateTo(AppRoute.ACCESS_SELECTION)
+            return
+        }
+        val sub = state.subscription
+        if (sub != null && !sub.active) {
+            showBanner(state.strings.errInactiveSub, true)
+            return
+        }
+        val chosen = state.selectedServer
+        if (chosen == null) {
+            showBanner(state.strings.errNoConfig, true)
+            fetchAndProbeServers()
+            return
+        }
+
+        val app = getApplication<Application>()
+        AsamPingVpnService.refreshEngineAvailability(app)
+        val intent = Intent(app, AsamPingVpnService::class.java).apply {
+            action = AsamPingVpnService.ACTION_START
+            putExtra(AsamPingVpnService.EXTRA_XRAY_JSON, chosen.config.xrayJson)
+            putExtra(AsamPingVpnService.EXTRA_SERVER_ID, chosen.config.id)
+            putExtra(AsamPingVpnService.EXTRA_SERVER_LABEL, chosen.config.displayName)
+            putExtra(AsamPingVpnService.EXTRA_SERVER_ADDRESS, chosen.config.address)
+        }
+        ContextCompat.startForegroundService(app, intent)
+    }
+
+    fun onVpnPermissionDenied() {
+        AsamPingVpnService.reportVpnError("VPN_PERMISSION_DENIED")
+        showBanner(_uiState.value.strings.errVpnPermissionDenied, isError = true)
+    }
+
+    fun stopVpn() {
+        val app = getApplication<Application>()
+        val intent = Intent(app, AsamPingVpnService::class.java).apply {
+            action = AsamPingVpnService.ACTION_STOP
+        }
+        runCatching { app.startService(intent) }
+    }
+
+    fun requestRevokeDialog(show: Boolean) {
+        _uiState.update { it.copy(showRevokeDialog = show) }
+    }
+
+    fun confirmRevokeSession() {
+        val token = tokenStore.readAccessToken()
+        _uiState.update { it.copy(showRevokeDialog = false, isRevoking = true) }
+
+        viewModelScope.launch {
+            if (isVpnActive()) stopVpn()
+            if (token != null) {
+                apiClient.revokeSession(token)
+            }
+            handleSessionInvalidated(showExpiredBanner = false)
+            _uiState.update { it.copy(isRevoking = false) }
+        }
+    }
+
+    private fun handleSessionInvalidated(showExpiredBanner: Boolean = true) {
+        if (isVpnActive()) stopVpn()
+        syncLoopJob?.cancel()
+        tokenStore.clearSession()
+        _uiState.update {
+            it.copy(
+                isAuthenticated = false,
+                subscription = null,
+                serverNotice = "",
+                servers = emptyList(),
+                selectedServerId = null,
+                isSyncingSubscription = false,
+                route = AppRoute.ACTIVATION,
+                bannerMessage = if (showExpiredBanner) it.strings.errUnauthorized else null,
+                bannerIsError = showExpiredBanner,
+            )
+        }
+    }
+
+    fun showFreeAccessUnavailable() {
+        showBanner(_uiState.value.strings.freeUnavailableMsg, isError = false)
+    }
+
+    fun showNoticeDialog(show: Boolean) {
+        _uiState.update { it.copy(showNoticeDialog = show) }
+    }
+
+    fun showAboutDialog(show: Boolean) {
+        _uiState.update { it.copy(showAboutDialog = show) }
+    }
+
+    fun dismissBanner() {
+        _uiState.update { it.copy(bannerMessage = null) }
+    }
+
+    fun showBanner(message: String, isError: Boolean) {
+        _uiState.update { it.copy(bannerMessage = message, bannerIsError = isError) }
+    }
+
+    // ---- Network Speed Test / Diagnostics ----
+
+    fun refreshSpeedTestNetworkPath() {
+        val path = speedTestEngine.detectNetworkPath()
+        _uiState.update {
+            it.copy(
+                speedTest = it.speedTest.copy(
+                    networkPath = path,
+                    isVpnTransportActive = path == NetworkPathType.VPN_TUNNEL,
+                ),
+            )
+        }
+    }
+
+    fun setSpeedTestProfile(profile: SpeedTestProfile) {
+        val phase = _uiState.value.speedTest.phase
+        if (phase == SpeedTestPhase.PROBING_LATENCY ||
+            phase == SpeedTestPhase.TESTING_DOWNLOAD ||
+            phase == SpeedTestPhase.TESTING_UPLOAD
+        ) {
+            return
+        }
+        _uiState.update { it.copy(speedTest = it.speedTest.copy(profile = profile)) }
+    }
+
+    fun startSpeedTest() {
+        speedTestJob?.cancel()
+        val path = speedTestEngine.detectNetworkPath()
+        val profile = _uiState.value.speedTest.profile
+        if (path == NetworkPathType.OFFLINE) {
+            _uiState.update {
+                it.copy(
+                    speedTest = it.speedTest.copy(
+                        phase = SpeedTestPhase.ERROR,
+                        networkPath = path,
+                        isVpnTransportActive = false,
+                        errorMessage = it.strings.errSpeedTestOffline,
+                    ),
+                )
+            }
+            return
+        }
+
+        _uiState.update {
+            it.copy(
+                speedTest = it.speedTest.copy(
+                    phase = SpeedTestPhase.PROBING_LATENCY,
+                    networkPath = path,
+                    isVpnTransportActive = path == NetworkPathType.VPN_TUNNEL,
+                    liveGaugeMbps = 0.0,
+                    phaseProgress = 0f,
+                    latencyMs = null,
+                    jitterMs = null,
+                    minLatencyMs = null,
+                    maxLatencyMs = null,
+                    downloadMbps = null,
+                    uploadMbps = null,
+                    downloadSamples = emptyList(),
+                    uploadSamples = emptyList(),
+                    bytesTransferred = 0L,
+                    errorMessage = null,
+                ),
+            )
+        }
+
+        speedTestJob = viewModelScope.launch {
+            try {
+                val result = speedTestEngine.runFullTest(profile) { event ->
+                    _uiState.update { state ->
+                        val prev = state.speedTest
+                        state.copy(
+                            speedTest = prev.copy(
+                                phase = event.phase,
+                                liveGaugeMbps = event.liveGaugeMbps,
+                                phaseProgress = event.phaseProgress,
+                                latencyMs = event.latencyMs ?: prev.latencyMs,
+                                jitterMs = event.jitterMs ?: prev.jitterMs,
+                                minLatencyMs = event.minLatencyMs ?: prev.minLatencyMs,
+                                maxLatencyMs = event.maxLatencyMs ?: prev.maxLatencyMs,
+                                downloadMbps = event.downloadMbps ?: prev.downloadMbps,
+                                uploadMbps = event.uploadMbps ?: prev.uploadMbps,
+                                bytesTransferred = event.bytesTransferred,
+                                activeEndpointLabel = event.endpointHost,
+                                downloadSamples = event.newDownloadSample?.let {
+                                    (prev.downloadSamples + it).takeLast(48)
+                                } ?: prev.downloadSamples,
+                                uploadSamples = event.newUploadSample?.let {
+                                    (prev.uploadSamples + it).takeLast(48)
+                                } ?: prev.uploadSamples,
+                            ),
+                        )
+                    }
+                }
+                tokenStore.saveLastSpeedTest(result)
+                _uiState.update { state ->
+                    state.copy(
+                        speedTest = state.speedTest.copy(
+                            phase = SpeedTestPhase.COMPLETED,
+                            liveGaugeMbps = result.downloadMbps ?: 0.0,
+                            phaseProgress = 1f,
+                            latencyMs = result.latencyMs,
+                            jitterMs = result.jitterMs,
+                            minLatencyMs = result.minLatencyMs,
+                            maxLatencyMs = result.maxLatencyMs,
+                            downloadMbps = result.downloadMbps,
+                            uploadMbps = result.uploadMbps,
+                            bytesTransferred = result.bytesUsed,
+                            lastResult = result,
+                            errorMessage = null,
+                        ),
+                    )
+                }
+            } catch (_: CancellationException) {
+                _uiState.update {
+                    it.copy(
+                        speedTest = it.speedTest.copy(
+                            phase = SpeedTestPhase.CANCELLED,
+                            liveGaugeMbps = 0.0,
+                        ),
+                    )
+                }
+            } catch (_: Exception) {
+                _uiState.update {
+                    it.copy(
+                        speedTest = it.speedTest.copy(
+                            phase = SpeedTestPhase.ERROR,
+                            liveGaugeMbps = 0.0,
+                            errorMessage = it.strings.errSpeedTestFailed,
+                        ),
+                    )
+                }
+            }
+        }
+    }
+
+    fun cancelSpeedTest() {
+        val active = speedTestJob?.isActive == true
+        speedTestJob?.cancel()
+        speedTestJob = null
+        if (active) {
+            _uiState.update {
+                it.copy(
+                    speedTest = it.speedTest.copy(
+                        phase = SpeedTestPhase.CANCELLED,
+                        liveGaugeMbps = 0.0,
+                    ),
+                )
+            }
+        }
+    }
+
+    fun checkBackendHealth() {
+        if (_uiState.value.speedTest.backendHealth.checking) return
+        AsamPingVpnService.refreshEngineAvailability(getApplication())
+        _uiState.update {
+            it.copy(
+                speedTest = it.speedTest.copy(
+                    backendHealth = it.speedTest.backendHealth.copy(checking = true),
+                ),
+            )
+        }
+        viewModelScope.launch {
+            val health = apiClient.checkHealth()
+            _uiState.update {
+                it.copy(
+                    speedTest = it.speedTest.copy(backendHealth = health),
+                )
+            }
+        }
+    }
+
+    private fun mapVpnErrorCode(code: String, strings: AppStrings): String = when (code) {
+        "LIBV2RAY_MISSING" -> strings.errEngineMissing
+        "VPN_PERMISSION_DENIED" -> strings.errVpnPermissionDenied
+        "INVALID_CONFIG" -> strings.errIncompatible
+        "TUN_CREATE_FAILED" -> strings.errVpnPermissionDenied
+        else -> strings.statusFailed
+    }
+}

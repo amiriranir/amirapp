@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.AsamPingPro" parent="android:Theme.DeviceDefault.NoActionBar">
+        <item name="android:windowBackground">@color/asamping_bg</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+    </style>
+    <color name="asamping_bg">#080619</color>
+</resources>

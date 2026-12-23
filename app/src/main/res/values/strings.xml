@@ -1,0 +1,16 @@
+<resources>
+    <string name="app_name">AsamPing Pro</string>
+    <string name="app_name_fa">آسام پینگ</string>
+    <string name="vpn_notification_channel_name">وضعیت اتصال VPN</string>
+    <string name="vpn_notification_channel_desc">نمایش وضعیت تونل رمزنگاری‌شده آسام پینگ</string>
+    <string name="vpn_notification_connecting">در حال برقراری اتصال…</string>
+    <string name="vpn_notification_connected">متصل به سرور امن آسام پینگ</string>
+    <string name="vpn_notification_disconnect">قطع اتصال</string>
+    <string name="cd_app_logo">لوگوی آسام پینگ</string>
+    <string name="cd_vpn_power_button">دکمه اتصال یا قطع VPN</string>
+    <string name="cd_menu">منوی اصلی</string>
+    <string name="cd_notifications">اعلان‌ها</string>
+    <string name="cd_back">بازگشت</string>
+    <string name="cd_refresh">به‌روزرسانی</string>
+    <string name="cd_paste">جای‌گذاری از کلیپ‌بورد</string>
+</resources>
