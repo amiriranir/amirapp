@@ -108,10 +108,21 @@ jobs:
           retention-days: 30
           if-no-files-found: error
 
+      - name: Prepare Complete Website folder (avoid double-zip)
+        shell: bash
+        run: |
+          rm -rf build_site_artifact
+          mkdir -p build_site_artifact
+          unzip -q website-updates/asamping-complete-site-v0.3.zip -d build_site_artifact
+          ls -la build_site_artifact/
+          ls -la build_site_artifact/asamping/_db_upgrade/
+
       - name: Upload Complete Website ZIP
         uses: actions/upload-artifact@v4
         with:
           name: AsamPing-Complete-Website-ZIP
-          path: website-updates/asamping-complete-site-v0.3.zip
+          path: build_site_artifact/
+          include-hidden-files: true
           retention-days: 30
           if-no-files-found: warn
+
