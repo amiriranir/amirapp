@@ -116,7 +116,7 @@ if ($selectedItem) {
         $stSvc->execute([$sid, $uid]);
         $dbSvcId = (int)$stSvc->fetchColumn();
         if ($dbSvcId > 0) {
-            $deviceCapacity = max(1, ulCapacity($sid));
+            $deviceCapacity = ulCapacity($sid);
             try {
                 $stDev = db()->prepare(
                     'SELECT id, device_name, device_os, app_version, last_seen_at, expires_at FROM ap_purchase_devices ' .
@@ -139,8 +139,9 @@ if ($selectedItem) {
     } catch (Throwable $ignored) {}
 }
 
-$capacityPercent = min(100, (int)round(($activeDeviceCount / max(1, $deviceCapacity)) * 100));
-$isCapacityFull = $activeDeviceCount >= $deviceCapacity;
+$hasDeviceLimit = $deviceCapacity > 0;
+$capacityPercent = $hasDeviceLimit ? min(100, (int)round(($activeDeviceCount / max(1, $deviceCapacity)) * 100)) : 0;
+$isCapacityFull = $hasDeviceLimit && $activeDeviceCount >= $deviceCapacity;
 $formattedCode = $code !== '' ? implode('-', str_split($code, 4)) : '';
 $deepLink = $code !== '' ? ('asamping://activate?code=' . rawurlencode($code)) : '';
 ?>
@@ -296,10 +297,14 @@ $deepLink = $code !== '' ? ('asamping://activate?code=' . rawurlencode($code)) :
   <?php if ($selectedItem): ?>
     <section class="card">
       <h2>صدور کد برای <bdi><?=e($sid)?></bdi></h2>
-      <p style="margin-bottom:4px">ظرفیت دستگاه‌های فعال: <b><?= (int)$activeDeviceCount ?> / <?= (int)$deviceCapacity ?></b></p>
-      <div class="meter"><div class="meter-fill <?= $isCapacityFull ? 'full' : '' ?>" style="width:<?= (int)$capacityPercent ?>%"></div></div>
-      <?php if ($isCapacityFull): ?>
-        <div class="alert alert-warn">ظرفیت دستگاه‌های فعال این سرویس پر است. <?php if ($canRemoveDevice): ?>برای اتصال دستگاه جدید، یکی از دستگاه‌های زیر را لغو کنید.<?php else: ?>برای افزایش ظرفیت یا حذف دستگاه قدیمی با پشتیبانی در ارتباط باشید.<?php endif ?></div>
+      <?php if ($hasDeviceLimit): ?>
+        <p style="margin-bottom:4px">ظرفیت دستگاه‌های فعال این پلن نامحدود: <b><?= (int)$activeDeviceCount ?> / <?= (int)$deviceCapacity ?></b></p>
+        <div class="meter"><div class="meter-fill <?= $isCapacityFull ? 'full' : '' ?>" style="width:<?= (int)$capacityPercent ?>%"></div></div>
+        <?php if ($isCapacityFull): ?>
+          <div class="alert alert-warn">ظرفیت دستگاه‌های فعال این سرویس پر است. <?php if ($canRemoveDevice): ?>برای اتصال دستگاه جدید، یکی از دستگاه‌های زیر را لغو کنید.<?php else: ?>برای افزایش ظرفیت یا حذف دستگاه قدیمی با پشتیبانی در ارتباط باشید.<?php endif ?></div>
+        <?php endif ?>
+      <?php else: ?>
+        <p style="margin-bottom:6px;color:var(--ok)">دستگاه‌های فعال: <b><?= (int)$activeDeviceCount ?></b> (بدون محدودیت دستگاه)</p>
       <?php endif ?>
       <p>صدور کد تازه، کد استفاده‌نشدهٔ قبلی این سرویس را باطل می‌کند. اعتبار هر کد <b>۳۰ دقیقه</b> است.</p>
       <?php if (feature43('app_activation', $uid)): ?>

@@ -254,7 +254,7 @@ fun HomeScreen(
                                 maxLines = 1,
                             )
                         }
-                    } else if (state.serverNotice.isNotBlank()) {
+                    } else if (state.hasUnreadNotice) {
                         Box(
                             modifier = Modifier
                                 .align(Alignment.TopEnd)

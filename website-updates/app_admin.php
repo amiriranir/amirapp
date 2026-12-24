@@ -116,6 +116,11 @@ try {
             @chmod($verTmp, 0644);
             @rename($verTmp, $verPath);
             $msg = 'نسخه ' . $verName . ' (کد ' . $verCode . ') با موفقیت ثبت شد و برای کاربران داخل اپ فعال است.';
+            if (strtolower((string)($_SERVER['HTTP_X_REQUESTED_WITH'] ?? '')) === 'xmlhttprequest') {
+                header('Content-Type: application/json; charset=utf-8');
+                echo json_encode(['ok' => true, 'message' => $msg, 'version' => $verName, 'version_code' => $verCode], JSON_UNESCAPED_UNICODE);
+                exit;
+            }
         } else {
             $host = strtolower(trim((string)($_POST['host'] ?? '')));
             $key = trim((string)($_POST['key'] ?? ''));
@@ -146,12 +151,24 @@ try {
     }
     $msgType = 'err';
     $msg = $re->getMessage();
+    if (strtolower((string)($_SERVER['HTTP_X_REQUESTED_WITH'] ?? '')) === 'xmlhttprequest') {
+        http_response_code(400);
+        header('Content-Type: application/json; charset=utf-8');
+        echo json_encode(['ok' => false, 'message' => $msg], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
 } catch (Throwable $e) {
     if (isset($pdo) && $pdo->inTransaction()) {
         $pdo->rollBack();
     }
     $msgType = 'err';
     $msg = 'عملیات انجام نشد. جدول‌ها، دامنه و مجوز کلید پنل را بررسی کنید.';
+    if (strtolower((string)($_SERVER['HTTP_X_REQUESTED_WITH'] ?? '')) === 'xmlhttprequest') {
+        http_response_code(500);
+        header('Content-Type: application/json; charset=utf-8');
+        echo json_encode(['ok' => false, 'message' => $msg], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
 }
 
 $verFile = __DIR__ . '/version.json';
@@ -330,8 +347,9 @@ try {
         <b style="color:var(--err)">هنوز آپلود نشده</b>
       <?php endif ?>
     </p>
-    <form method="post" enctype="multipart/form-data" autocomplete="off">
+    <form id="releaseUploadForm" method="post" enctype="multipart/form-data" autocomplete="off">
       <input type="hidden" name="csrf" value="<?=e(webCsrf())?>">
+      <input type="hidden" name="upload_release" value="1">
       <div class="grid-3">
         <label>شماره نسخه (مثال: 0.4)
           <input name="rel_version" type="text" dir="ltr" required value="<?=e((string)($currentRelease['version'] ?? '0.3'))?>">
@@ -347,13 +365,115 @@ try {
         <textarea name="rel_notes" rows="2" maxlength="600" placeholder="بهبود سرعت، رفع خطاها و..."><?=e((string)($currentRelease['notes'] ?? ''))?></textarea>
       </label>
       <label>فایل APK جدید (اختیاری اگر فقط متن/شماره نسخه را ویرایش می‌کنید)
-        <input name="apk_file" type="file" accept=".apk,application/vnd.android.package-archive">
+        <input id="apkFileInput" name="apk_file" type="file" accept=".apk,application/vnd.android.package-archive">
       </label>
+      <div id="uploadProgressBox" style="display:none;margin:12px 0 14px;padding:12px 14px;border-radius:14px;background:#0b071e;border:1px solid rgba(34,211,238,.45)">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:13px;margin-bottom:8px;flex-wrap:wrap">
+          <span id="uploadStatusText" style="color:var(--cyan);font-weight:700">در حال آماده‌سازی آپلود...</span>
+          <span id="uploadPercentText" dir="ltr" style="color:var(--text);font-weight:800;font-family:ui-monospace,monospace">0%</span>
+        </div>
+        <div style="height:10px;border-radius:999px;background:rgba(255,255,255,.1);overflow:hidden">
+          <div id="uploadProgressBar" style="width:0%;height:100%;border-radius:999px;background:linear-gradient(90deg,#7C3AED,#C026FF,#22D3EE);transition:width .18s ease"></div>
+        </div>
+        <div style="display:flex;justify-content:space-between;font-size:11.5px;color:var(--muted);margin-top:6px" dir="ltr">
+          <span id="uploadBytesText">0 MB / 0 MB</span>
+          <span id="uploadSpeedText">—</span>
+        </div>
+      </div>
+      <div id="uploadResultMsg" style="display:none;margin:10px 0" class="alert"></div>
       <div class="row-actions">
-        <button type="submit" name="upload_release" value="1">آپلود و انتشار بروزرسانی</button>
+        <button id="uploadSubmitBtn" type="submit" name="upload_release" value="1">آپلود و انتشار بروزرسانی</button>
         <a href="app_download.php" style="color:var(--cyan);font-size:13px;text-decoration:none">مشاهده صفحه دانلود ↗</a>
       </div>
     </form>
+    <script>
+    (function(){
+      var form = document.getElementById('releaseUploadForm');
+      if (!form || !window.XMLHttpRequest || !window.FormData) return;
+      var box = document.getElementById('uploadProgressBox');
+      var bar = document.getElementById('uploadProgressBar');
+      var pctEl = document.getElementById('uploadPercentText');
+      var stEl = document.getElementById('uploadStatusText');
+      var bytesEl = document.getElementById('uploadBytesText');
+      var speedEl = document.getElementById('uploadSpeedText');
+      var btn = document.getElementById('uploadSubmitBtn');
+      var resEl = document.getElementById('uploadResultMsg');
+      function fmtMb(b) { return (b / 1048576).toFixed(2) + ' MB'; }
+      form.addEventListener('submit', function(ev){
+        ev.preventDefault();
+        var fd = new FormData(form);
+        var xhr = new XMLHttpRequest();
+        var start = Date.now();
+        box.style.display = 'block';
+        resEl.style.display = 'none';
+        bar.style.width = '0%';
+        pctEl.textContent = '0%';
+        stEl.textContent = 'در حال آپلود فایل...';
+        stEl.style.color = '#22D3EE';
+        bytesEl.textContent = '0 MB / ...';
+        speedEl.textContent = '—';
+        btn.disabled = true;
+        var origBtn = btn.textContent;
+        btn.textContent = 'در حال آپلود...';
+        xhr.open('POST', window.location.href, true);
+        xhr.setRequestHeader('X-Requested-With', 'XMLHttpRequest');
+        xhr.upload.addEventListener('progress', function(e){
+          if (!e.lengthComputable) return;
+          var pct = Math.min(100, Math.round((e.loaded / e.total) * 100));
+          bar.style.width = pct + '%';
+          pctEl.textContent = pct + '%';
+          bytesEl.textContent = fmtMb(e.loaded) + ' / ' + fmtMb(e.total);
+          var elapsed = Math.max(0.2, (Date.now() - start) / 1000);
+          var mbps = (e.loaded / 1048576) / elapsed;
+          speedEl.textContent = mbps.toFixed(2) + ' MB/s';
+          if (pct >= 100) {
+            stEl.textContent = 'آپلود تمام شد؛ در حال پردازش و ذخیره روی سرور...';
+          } else {
+            stEl.textContent = 'در حال آپلود فایل... (' + pct + '%)';
+          }
+        });
+        xhr.addEventListener('load', function(){
+          btn.disabled = false;
+          btn.textContent = origBtn;
+          try {
+            var data = JSON.parse(xhr.responseText);
+            if (xhr.status >= 200 && xhr.status < 300 && data && data.ok) {
+              bar.style.width = '100%';
+              pctEl.textContent = '100%';
+              stEl.textContent = '✓ آپلود با موفقیت انجام شد!';
+              stEl.style.color = '#34D399';
+              resEl.className = 'alert alert-ok';
+              resEl.textContent = data.message || 'بروزرسانی با موفقیت ثبت شد.';
+              resEl.style.display = 'block';
+              setTimeout(function(){ window.location.reload(); }, 1500);
+              return;
+            }
+            stEl.textContent = 'خطا در آپلود';
+            stEl.style.color = '#FB7185';
+            resEl.className = 'alert alert-err';
+            resEl.textContent = (data && data.message) ? data.message : 'آپلود ناموفق بود.';
+            resEl.style.display = 'block';
+          } catch (err) {
+            stEl.textContent = 'خطا در پاسخ سرور';
+            stEl.style.color = '#FB7185';
+            resEl.className = 'alert alert-err';
+            resEl.textContent = 'آپلود انجام نشد (ممکن است محدودیت حجم PHP هاست کمتر از حجم APK باشد).';
+            resEl.style.display = 'block';
+          }
+        });
+        xhr.addEventListener('error', function(){
+          btn.disabled = false;
+          btn.textContent = origBtn;
+          stEl.textContent = 'خطای اتصال به سرور';
+          stEl.style.color = '#FB7185';
+          resEl.className = 'alert alert-err';
+          resEl.textContent = 'ارتباط با سرور قطع شد؛ اینترنت و حجم فایل را بررسی کنید.';
+          resEl.style.display = 'block';
+        });
+        xhr.send(fd);
+      });
+    })();
+    </script>
   </section>
 
   <section class="card">

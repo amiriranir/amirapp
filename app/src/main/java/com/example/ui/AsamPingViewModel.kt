@@ -52,6 +52,7 @@ data class MainUiState(
     val isAuthenticated: Boolean = false,
     val subscription: SubscriptionInfo? = null,
     val serverNotice: String = "",
+    val hasUnreadNotice: Boolean = false,
     val servers: List<VpnServerItem> = emptyList(),
     val selectedServerId: String? = null,
     val selectedServerTab: ServerTab = ServerTab.PREMIUM,
@@ -88,6 +89,7 @@ data class MainUiState(
 
 class AsamPingViewModel(application: Application) : AndroidViewModel(application) {
     private val tokenStore = SecureTokenStore(application)
+    private val noticePrefs = application.getSharedPreferences("asamping_notice_prefs", android.content.Context.MODE_PRIVATE)
     private val apiClient = AsamPingApiClient()
     private val prober = ServerLatencyProber()
     private val speedTestEngine = NetworkSpeedTestEngine(application)
@@ -415,6 +417,7 @@ class AsamPingViewModel(application: Application) : AndroidViewModel(application
                             isSyncingSubscription = false,
                             subscription = sub,
                             serverNotice = res.data.notice,
+                            hasUnreadNotice = isNoticeUnread(res.data.notice),
                         )
                     }
                     if (!sub.active && isVpnActive()) {
@@ -475,6 +478,7 @@ class AsamPingViewModel(application: Application) : AndroidViewModel(application
                         it.copy(
                             subscription = sub,
                             serverNotice = res.data.notice,
+                            hasUnreadNotice = isNoticeUnread(res.data.notice),
                             servers = initialItems,
                             selectedServerId = chosenId,
                             isLoadingServers = parsed.isNotEmpty(),
@@ -660,6 +664,7 @@ class AsamPingViewModel(application: Application) : AndroidViewModel(application
                 isAuthenticated = false,
                 subscription = null,
                 serverNotice = "",
+                hasUnreadNotice = false,
                 serverMessages = emptyList(),
                 servers = emptyList(),
                 selectedServerId = null,
@@ -676,10 +681,36 @@ class AsamPingViewModel(application: Application) : AndroidViewModel(application
         showBanner(_uiState.value.strings.freeUnavailableMsg, isError = false)
     }
 
+    private fun isNoticeUnread(notice: String): Boolean {
+        val trimmed = notice.trim()
+        if (trimmed.isEmpty()) return false
+        val readNotice = noticePrefs.getString("last_read_notice", "") ?: ""
+        return trimmed != readNotice
+    }
+
     fun showNoticeDialog(show: Boolean) {
-        _uiState.update { it.copy(showNoticeDialog = show) }
         if (show) {
+            val currentNotice = _uiState.value.serverNotice.trim()
+            if (currentNotice.isNotEmpty()) {
+                noticePrefs.edit().putString("last_read_notice", currentNotice).apply()
+            }
+            val unreadLocal = _uiState.value.serverMessages.filter { !it.seen }.take(30)
+            _uiState.update { state ->
+                state.copy(
+                    showNoticeDialog = true,
+                    hasUnreadNotice = false,
+                    serverMessages = state.serverMessages.map { it.copy(seen = true) },
+                )
+            }
+            val token = tokenStore.readAccessToken()
+            if (token != null && unreadLocal.isNotEmpty()) {
+                viewModelScope.launch {
+                    unreadLocal.forEach { msg -> apiClient.markMessageRead(token, msg.id) }
+                }
+            }
             fetchMessages(markRead = true)
+        } else {
+            _uiState.update { it.copy(showNoticeDialog = false) }
         }
     }
 
@@ -754,17 +785,15 @@ class AsamPingViewModel(application: Application) : AndroidViewModel(application
             when (val res = apiClient.fetchMessages(token)) {
                 is ApiResult.Success -> {
                     val messages = res.data
-                    _uiState.update { it.copy(serverMessages = messages) }
-                    if (markRead) {
-                        val unread = messages.filter { !it.seen }.take(15)
-                        if (unread.isNotEmpty()) {
-                            unread.forEach { msg ->
-                                apiClient.markMessageRead(token, msg.id)
-                            }
-                            _uiState.update { state ->
-                                state.copy(serverMessages = state.serverMessages.map { it.copy(seen = true) })
-                            }
+                    val shouldMarkRead = markRead || _uiState.value.showNoticeDialog
+                    if (shouldMarkRead) {
+                        val unread = messages.filter { !it.seen }.take(30)
+                        _uiState.update { it.copy(serverMessages = messages.map { m -> m.copy(seen = true) }) }
+                        unread.forEach { msg ->
+                            apiClient.markMessageRead(token, msg.id)
                         }
+                    } else {
+                        _uiState.update { it.copy(serverMessages = messages) }
                     }
                 }
                 else -> Unit

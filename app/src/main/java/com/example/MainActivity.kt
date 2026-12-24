@@ -19,6 +19,7 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -30,23 +31,31 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.Campaign
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Logout
+import androidx.compose.material.icons.rounded.Notifications
+import androidx.compose.material.icons.rounded.NotificationsNone
 import androidx.compose.material.icons.rounded.OpenInBrowser
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.WorkspacePremium
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.HorizontalDivider
@@ -57,6 +66,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDrawerState
@@ -102,6 +112,7 @@ import com.example.ui.theme.AsamPingTheme
 import com.example.ui.theme.AsamPurpleBright
 import com.example.ui.theme.AsamPurpleDeep
 import com.example.ui.theme.AsamPurpleNeon
+import com.example.ui.theme.AsamPurplePrimary
 import com.example.ui.theme.AsamTextPrimary
 import com.example.ui.theme.AsamTextSecondary
 import com.example.ui.theme.JetBrainsMonoFamily
@@ -469,27 +480,154 @@ class MainActivity : ComponentActivity() {
                             containerColor = AsamCardBg,
                             titleContentColor = AsamTextPrimary,
                             textContentColor = AsamTextSecondary,
-                            title = { Text(state.strings.noticeTitle, fontWeight = FontWeight.Bold) },
-                            text = {
-                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    if (state.serverNotice.isNotBlank()) {
-                                        Text(state.serverNotice, color = AsamTextPrimary)
+                            shape = RoundedCornerShape(24.dp),
+                            title = {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(38.dp)
+                                            .clip(CircleShape)
+                                            .background(AsamPurplePrimary.copy(alpha = 0.2f)),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Notifications,
+                                            contentDescription = null,
+                                            tint = AsamPurpleBright,
+                                            modifier = Modifier.size(20.dp),
+                                        )
                                     }
-                                    state.serverMessages.take(5).forEach { msg ->
-                                        HorizontalDivider(color = AsamDivider)
-                                        Text(msg.title, fontWeight = FontWeight.Bold, color = AsamPurpleBright)
-                                        Text(msg.body, color = AsamTextSecondary)
-                                    }
-                                    if (state.serverNotice.isBlank() && state.serverMessages.isEmpty()) {
+                                    Column {
                                         Text(
-                                            text = if (state.strings.isRtl) "اعلان جدیدی از سرور ثبت نشده است." else "No active server announcements.",
+                                            text = state.strings.noticeTitle,
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = AsamTextPrimary,
+                                        )
+                                        Text(
+                                            text = if (state.strings.isRtl) "پیام‌ها و اطلاعیه‌های مهم" else "Updates & announcements",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = AsamTextSecondary,
                                         )
                                     }
                                 }
                             },
+                            text = {
+                                val hasAny = state.serverNotice.isNotBlank() || state.serverMessages.isNotEmpty()
+                                if (!hasAny) {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(vertical = 18.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.NotificationsNone,
+                                            contentDescription = null,
+                                            tint = AsamTextSecondary.copy(alpha = 0.6f),
+                                            modifier = Modifier.size(40.dp),
+                                        )
+                                        Text(
+                                            text = if (state.strings.isRtl) "اعلان جدیدی ثبت نشده است." else "No new notifications.",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = AsamTextSecondary,
+                                        )
+                                    }
+                                } else {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .heightIn(max = 340.dp)
+                                            .verticalScroll(rememberScrollState()),
+                                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                                    ) {
+                                        if (state.serverNotice.isNotBlank()) {
+                                            Surface(
+                                                shape = RoundedCornerShape(16.dp),
+                                                color = AsamPurplePrimary.copy(alpha = 0.14f),
+                                                border = BorderStroke(1.dp, AsamPurpleBright.copy(alpha = 0.45f)),
+                                                modifier = Modifier.fillMaxWidth(),
+                                            ) {
+                                                Column(
+                                                    modifier = Modifier.padding(14.dp),
+                                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                                ) {
+                                                    Row(
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = Icons.Rounded.Campaign,
+                                                            contentDescription = null,
+                                                            tint = AsamGold,
+                                                            modifier = Modifier.size(16.dp),
+                                                        )
+                                                        Text(
+                                                            text = if (state.strings.isRtl) "اطلاعیه عمومی" else "Announcement",
+                                                            style = MaterialTheme.typography.labelMedium,
+                                                            fontWeight = FontWeight.Bold,
+                                                            color = AsamGold,
+                                                        )
+                                                    }
+                                                    Text(
+                                                        text = state.serverNotice,
+                                                        style = MaterialTheme.typography.bodyMedium,
+                                                        color = AsamTextPrimary,
+                                                        lineHeight = 22.sp,
+                                                    )
+                                                }
+                                            }
+                                        }
+                                        state.serverMessages.take(15).forEach { msg ->
+                                            Surface(
+                                                shape = RoundedCornerShape(16.dp),
+                                                color = AsamBgSecondary,
+                                                border = BorderStroke(1.dp, AsamDivider),
+                                                modifier = Modifier.fillMaxWidth(),
+                                            ) {
+                                                Column(
+                                                    modifier = Modifier.padding(14.dp),
+                                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                                ) {
+                                                    Text(
+                                                        text = msg.title,
+                                                        style = MaterialTheme.typography.titleSmall,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = AsamPurpleBright,
+                                                    )
+                                                    Text(
+                                                        text = msg.body,
+                                                        style = MaterialTheme.typography.bodyMedium,
+                                                        color = AsamTextPrimary.copy(alpha = 0.9f),
+                                                        lineHeight = 22.sp,
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            },
                             confirmButton = {
-                                TextButton(onClick = { viewModel.showNoticeDialog(false) }) {
-                                    Text(state.strings.ok, color = AsamPurpleBright)
+                                Button(
+                                    onClick = { viewModel.showNoticeDialog(false) },
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = AsamPurplePrimary,
+                                        contentColor = Color.White,
+                                    ),
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .fillMaxWidth()
+                                        .testTag("notice_exit_button"),
+                                ) {
+                                    Text(
+                                        text = if (state.strings.isRtl) "خروج" else "Close",
+                                        fontWeight = FontWeight.Bold,
+                                    )
                                 }
                             },
                         )

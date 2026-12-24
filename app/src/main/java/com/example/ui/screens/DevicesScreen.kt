@@ -235,7 +235,7 @@ fun DevicesScreen(
                             }
                             if (state.isAuthenticated) {
                                 Text(
-                                    text = "${state.devices.size}/${state.deviceCapacity}",
+                                    text = if (state.deviceCapacity > 0) "${state.devices.size}/${state.deviceCapacity}" else "${state.devices.size}",
                                     style = MaterialTheme.typography.labelMedium.copy(fontFamily = JetBrainsMonoFamily),
                                     color = AsamPurpleBright,
                                 )

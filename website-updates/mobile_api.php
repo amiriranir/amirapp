@@ -166,22 +166,24 @@ try {
             mobileOut(['ok' => false, 'error' => 'disabled'], 403);
         }
 
-        // Check device capacity BEFORE marking code as used
-        $capacity = max(1, ulCapacity((string)$row['service_code']));
-        $count = $pdo->prepare(
-            'SELECT COUNT(*) FROM ap_purchase_devices ' .
-            'WHERE service_id = ? AND revoked_at IS NULL AND expires_at > NOW()'
-        );
-        $count->execute([(int)$row['service_id']]);
-        $activeCount = (int)$count->fetchColumn();
-        if ($activeCount >= $capacity) {
-            $pdo->rollBack();
-            mobileOut([
-                'ok' => false,
-                'error' => 'capacity_full',
-                'capacity' => $capacity,
-                'active_count' => $activeCount,
-            ], 409);
+        // Enforce device capacity ONLY for unlimited plans explicitly configured by admin (0 = no limit)
+        $capacity = ulCapacity((string)$row['service_code']);
+        if ($capacity > 0) {
+            $count = $pdo->prepare(
+                'SELECT COUNT(*) FROM ap_purchase_devices ' .
+                'WHERE service_id = ? AND revoked_at IS NULL AND expires_at > NOW()'
+            );
+            $count->execute([(int)$row['service_id']]);
+            $activeCount = (int)$count->fetchColumn();
+            if ($activeCount >= $capacity) {
+                $pdo->rollBack();
+                mobileOut([
+                    'ok' => false,
+                    'error' => 'capacity_full',
+                    'capacity' => $capacity,
+                    'active_count' => $activeCount,
+                ], 409);
+            }
         }
 
         $token = rtrim(strtr(base64_encode(random_bytes(36)), '+/', '-_'), '=');
@@ -344,7 +346,7 @@ try {
             $r['is_current'] = ($r['id'] === $currentDeviceId);
         }
         unset($r);
-        $capacity = max(1, ulCapacity($serviceCode));
+        $capacity = ulCapacity($serviceCode);
         mobileOut([
             'ok' => true,
             'devices' => $rows,
@@ -402,7 +404,7 @@ try {
             );
             $cnt->execute([$serviceId]);
             $info['active_devices'] = (int)$cnt->fetchColumn();
-            $info['allowed_users'] = max(1, ulCapacity($wanted));
+            $info['allowed_users'] = ulCapacity($wanted);
         } catch (Throwable $ignored) {}
         $info['name'] = (string)$authRow['username'];
 

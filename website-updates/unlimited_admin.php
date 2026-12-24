@@ -46,22 +46,23 @@ try {
             if (!$chk->fetchColumn()) {
                 throw new RuntimeException('سرویسی با این کد پیدا نشد.');
             }
-            if ($seats === 1) {
-                db()->prepare('DELETE FROM ap_unlimited WHERE service_code = ?')->execute([$serviceCode]);
-                $msg = 'ظرفیت سرویس به ۱ کاربر عادی بازگردانده شد.';
-            } else {
-                db()->prepare(
-                    'INSERT INTO ap_unlimited (service_code, seats) VALUES (?, ?) ' .
-                    'ON DUPLICATE KEY UPDATE seats = VALUES(seats)'
-                )->execute([$serviceCode, $seats]);
-                $msg = 'ظرفیت سرویس روی ' . $seats . ' کاربر فعال شد.';
-            }
-        } elseif (isset($_POST['reset_seats'])) {
-            $serviceCode = trim((string)($_POST['reset_seats'] ?? ''));
+            db()->prepare(
+                'INSERT INTO ap_unlimited (service_code, seats) VALUES (?, ?) ' .
+                'ON DUPLICATE KEY UPDATE seats = VALUES(seats)'
+            )->execute([$serviceCode, $seats]);
+            $msg = 'سرویس به پلن نامحدود با محدودیت دقیق ' . $seats . ' کاربر فعال شد (بدون لینک سابسکرایب).';
+        } elseif (isset($_POST['remove_limit']) || isset($_POST['reset_seats'])) {
+            $serviceCode = trim((string)($_POST['remove_limit'] ?? $_POST['reset_seats'] ?? ''));
             if ($serviceCode !== '') {
                 db()->prepare('DELETE FROM ap_unlimited WHERE service_code = ?')->execute([$serviceCode]);
-                $msg = 'سرویس به حالت تک‌کاربره (۱ کاربر) بازگشت.';
+                $msg = 'محدودیت دستگاه این سرویس حذف شد و به حالت عادی (بدون محدودیت و با لینک سابسکرایب) برگشت.';
             }
+        } elseif (isset($_POST['toggle_unlimited_sales'])) {
+            $newState = (int)($_POST['unlimited_sales_state'] ?? 0) === 1 ? 1 : 0;
+            ulSetFeature('unlimited', $newState);
+            $msg = $newState === 1
+                ? 'فروش اشتراک نامحدود در سایت و صفحه خرید فعال شد.'
+                : 'فروش اشتراک نامحدود به‌طور کامل از سایت و صفحه خرید غیرفعال و مخفی شد.';
         } elseif (isset($_POST['revoke_all_devices'])) {
             $serviceCode = trim((string)($_POST['revoke_all_devices'] ?? ''));
             $svc = db()->prepare('SELECT id FROM services WHERE service_code = ? LIMIT 1');
@@ -115,13 +116,13 @@ try {
     $unlimitedOn = ulEnabled('unlimited');
     $deviceRemoveOn = ulEnabled('device_remove');
 
-    $totalMulti = (int)db()->query('SELECT COUNT(*) FROM ap_unlimited WHERE seats > 1')->fetchColumn();
+    $totalMulti = (int)db()->query('SELECT COUNT(*) FROM ap_unlimited WHERE seats >= 1')->fetchColumn();
 
     if ($search !== '') {
         $like = '%' . $search . '%';
         try {
             $st = db()->prepare(
-                'SELECT s.service_code, s.vpn_username, u.username, u.mobile, COALESCE(ul.seats, 1) AS seats, ' .
+                'SELECT s.service_code, s.vpn_username, u.username, u.mobile, COALESCE(ul.seats, 0) AS seats, ' .
                 '(SELECT COUNT(*) FROM ap_purchase_devices d WHERE d.service_id = s.id AND d.revoked_at IS NULL AND d.expires_at > NOW()) AS active_devices ' .
                 'FROM services s ' .
                 'JOIN users u ON u.id = s.user_id ' .
@@ -133,7 +134,7 @@ try {
             $serviceChoices = $st->fetchAll(PDO::FETCH_ASSOC);
         } catch (Throwable $ignored) {
             $st = db()->prepare(
-                'SELECT s.service_code, u.username, COALESCE(ul.seats, 1) AS seats, ' .
+                'SELECT s.service_code, u.username, COALESCE(ul.seats, 0) AS seats, ' .
                 '(SELECT COUNT(*) FROM ap_purchase_devices d WHERE d.service_id = s.id AND d.revoked_at IS NULL AND d.expires_at > NOW()) AS active_devices ' .
                 'FROM services s ' .
                 'JOIN users u ON u.id = s.user_id ' .
@@ -146,7 +147,7 @@ try {
         }
     } else {
         $st = db()->query(
-            'SELECT s.service_code, u.username, COALESCE(ul.seats, 1) AS seats, ' .
+            'SELECT s.service_code, u.username, COALESCE(ul.seats, 0) AS seats, ' .
             '(SELECT COUNT(*) FROM ap_purchase_devices d WHERE d.service_id = s.id AND d.revoked_at IS NULL AND d.expires_at > NOW()) AS active_devices ' .
             'FROM services s ' .
             'JOIN users u ON u.id = s.user_id ' .
@@ -261,16 +262,30 @@ try {
     </nav>
   </header>
 
-  <h1>فعالسازی کانفیگ نامحدود و چندکاربره</h1>
-  <p class="sub">تعداد کاربران مجاز هر سرویس را دقیقاً مشخص کنید. اگر سرویس ۱ کاربر باشد فقط روی ۱ گوشی، و اگر ۲ کاربر باشد همزمان روی ۲ گوشی فعال می‌شود و روی گوشی سوم پیام تکمیل ظرفیت نمایش داده می‌شود.</p>
+  <h1>مدیریت اشتراک‌های نامحدود</h1>
+  <p class="sub">سرویس‌های عادی هیچ محدودیت دستگاهی ندارند و لینک سابسکرایب دارند. فقط پلن‌های نامحدودی که اینجا ثبت یا از بخش نامحدود خریداری شوند، دقیقاً محدودیت تعداد کاربر مشخص‌شده (مثلاً ۱ یا ۲ کاربر) را دارند و هیچ لینک سابسکرایبی نمایش نمی‌دهند.</p>
 
   <?php if ($msg !== ''): ?>
     <div class="alert <?= $msgType === 'err' ? 'alert-err' : 'alert-ok' ?>"><?=e($msg)?></div>
   <?php endif ?>
 
+  <section class="card" style="border-color:<?=$unlimitedOn ? 'rgba(52,211,153,.55)' : 'rgba(251,113,133,.55)'?>">
+    <div class="row-actions" style="justify-content:space-between">
+      <div>
+        <h2 style="margin-bottom:4px">نمایش و فروش اشتراک نامحدود در سایت: <span style="color:<?=$unlimitedOn ? 'var(--ok)' : 'var(--err)'?>"><?=$unlimitedOn ? 'فعال' : 'غیرفعال (مخفی از سایت)'?></span></h2>
+        <p class="sub" style="margin:0">با غیرفعال کردن این گزینه، بخش خرید و نمایش پلن‌های نامحدود به‌طور کامل از صفحه اصلی و صفحه خرید برداشته می‌شود.</p>
+      </div>
+      <form method="post">
+        <input type="hidden" name="csrf" value="<?=e(webCsrf())?>">
+        <input type="hidden" name="unlimited_sales_state" value="<?=$unlimitedOn ? 0 : 1?>">
+        <button type="submit" name="toggle_unlimited_sales" value="1" class="<?=$unlimitedOn ? 'danger' : ''?>"><?=$unlimitedOn ? 'غیرفعال کردن فروش نامحدود' : 'فعال کردن فروش نامحدود'?></button>
+      </form>
+    </div>
+  </section>
+
   <section class="kpi-grid">
-    <div class="kpi"><small>سرویس‌های چندکاربره فعال</small><strong style="color:var(--gold)"><?=$totalMulti?></strong></div>
-    <div class="kpi"><small>وضعیت قابلیت نامحدود</small><strong style="color:<?=$unlimitedOn ? 'var(--ok)' : 'var(--err)'?>"><?=$unlimitedOn ? 'فعال' : 'غیرفعال'?></strong></div>
+    <div class="kpi"><small>سرویس‌های نامحدود دارای محدودیت</small><strong style="color:var(--gold)"><?=$totalMulti?></strong></div>
+    <div class="kpi"><small>فروش پلن نامحدود در سایت</small><strong style="color:<?=$unlimitedOn ? 'var(--ok)' : 'var(--err)'?>"><?=$unlimitedOn ? 'فعال' : 'غیرفعال'?></strong></div>
     <div class="kpi"><small>حذف دستگاه توسط کاربر</small><strong style="color:<?=$deviceRemoveOn ? 'var(--cyan)' : 'var(--err)'?>"><?=$deviceRemoveOn ? 'مجاز' : 'محدود'?></strong></div>
   </section>
 
@@ -290,7 +305,7 @@ try {
             <option value="">— یک سرویس انتخاب کنید —</option>
             <?php foreach ($serviceChoices as $sc): ?>
               <option value="<?=e((string)$sc['service_code'])?>">
-                <?=e((string)$sc['username'])?> · <?=e((string)$sc['service_code'])?> (<?=(int)$sc['active_devices']?>/<?=(int)$sc['seats']?> کاربر)
+                <?=e((string)$sc['username'])?> · <?=e((string)$sc['service_code'])?> (<?=(int)$sc['seats'] > 0 ? ((int)$sc['active_devices'] . '/' . (int)$sc['seats'] . ' کاربر - نامحدود') : 'عادی / بدون محدودیت'?>)
               </option>
             <?php endforeach ?>
           </select>
@@ -312,9 +327,9 @@ try {
   </section>
 
   <section class="card">
-    <h2>سرویس‌های چندکاربره ثبت‌شده (<?=count($assignedRows)?>)</h2>
+    <h2>سرویس‌های نامحدود ثبت‌شده (<?=count($assignedRows)?>)</h2>
     <?php if (!$assignedRows): ?>
-      <p class="sub">هنوز هیچ سرویسی بیشتر از ۱ کاربر تنظیم نشده است. تمام سرویس‌ها به‌صورت پیش‌فرض تک‌کاربره هستند.</p>
+      <p class="sub">هنوز هیچ سرویس نامحدودی ثبت نشده است. سرویس‌های عادی هیچ محدودیت دستگاهی ندارند.</p>
     <?php else: ?>
       <?php foreach ($assignedRows as $row):
         $active = (int)$row['active_devices'];
@@ -326,6 +341,7 @@ try {
             <div><strong><bdi><?=e((string)($row['username'] ?? 'کاربر'))?></bdi></strong> · <bdi><?=e((string)$row['service_code'])?></bdi></div>
             <div>
               <span class="badge <?=$isFull ? 'full' : 'ok'?>"><?=$active?> / <?=$cap?> دستگاه فعال</span>
+              <span class="badge">بدون لینک سابسکرایب</span>
               <?php if ($isFull): ?><span class="badge full">ظرفیت پر</span><?php endif ?>
             </div>
           </div>
@@ -340,9 +356,9 @@ try {
               <input type="hidden" name="csrf" value="<?=e(webCsrf())?>">
               <button type="submit" name="revoke_all_devices" value="<?=e((string)$row['service_code'])?>" class="warn">آزادسازی دستگاه‌ها</button>
             </form>
-            <form method="post" onsubmit="return confirm('به حالت ۱ کاربر عادی برگردد؟');">
+            <form method="post" onsubmit="return confirm('محدودیت این سرویس حذف شود و به حالت عادی برگردد؟');">
               <input type="hidden" name="csrf" value="<?=e(webCsrf())?>">
-              <button type="submit" name="reset_seats" value="<?=e((string)$row['service_code'])?>" class="danger">بازگشت به ۱</button>
+              <button type="submit" name="remove_limit" value="<?=e((string)$row['service_code'])?>" class="danger">حذف محدودیت</button>
             </form>
           </div>
         </div>

@@ -281,7 +281,7 @@ fun SubscriptionScreen(
                             )
                             sub.allowedUsers?.let {
                                 HorizontalDivider(color = AsamDivider)
-                                DetailRow(icon = Icons.Rounded.Group, label = strings.fieldAllowedUsers, value = it.toString(), monospace = true)
+                                DetailRow(icon = Icons.Rounded.Group, label = strings.fieldAllowedUsers, value = if (it > 0) it.toString() else strings.unlimited, monospace = it > 0)
                             }
                             sub.activeDevices?.let {
                                 HorizontalDivider(color = AsamDivider)
