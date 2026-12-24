@@ -149,7 +149,7 @@ $deepLink = $code !== '' ? ('asamping://activate?code=' . rawurlencode($code)) :
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>فعال‌سازی اپلیکیشن آسام پینگ پرو</title>
+<title>فعال‌سازی اپلیکیشن AsamPing</title>
 <style>
   :root{
     --bg:#080619;--bg2:#100B24;--card:#17112F;--primary:#9333EA;--neon:#C026FF;
@@ -240,18 +240,17 @@ $deepLink = $code !== '' ? ('asamping://activate?code=' . rawurlencode($code)) :
 <body>
 <div class="wrap">
   <header>
-    <div class="brand"><div class="brand-mark">A</div><span>AsamPing Pro</span></div>
+    <div class="brand"><div class="brand-mark">A</div><span>AsamPing</span></div>
     <div class="nav-links">
-      <a class="nav-link" href="app_download.php">دانلود اپ</a>
-      <a class="nav-link" href="status.php">وضعیت سرور</a>
+      <a class="nav-link" href="app_download.php">دانلود برنامه اندروید</a>
       <a class="nav-link" href="dashboard.php?tab=services">سرویس‌ها ←</a>
     </div>
   </header>
 
   <section class="card">
     <h1>فعال‌سازی اپلیکیشن اندروید</h1>
-    <p>سرویس خود را انتخاب کنید، کد ۱۶ رقمی یک‌بارمصرف بسازید و داخل اپ <b>AsamPing Pro</b> وارد کنید.</p>
-    <a class="btn btn-secondary" href="app_download.php">صفحه دانلود و راهنمای AsamPing Pro</a>
+    <p>سرویس خود را انتخاب کنید، کد ۱۶ رقمی یک‌بارمصرف بسازید و داخل اپ <b>AsamPing</b> وارد کنید.</p>
+    <a class="btn btn-secondary" href="app_download.php">صفحه دانلود برنامه اندروید AsamPing</a>
   </section>
 
   <?php if ($error !== ''): ?>
@@ -267,7 +266,7 @@ $deepLink = $code !== '' ? ('asamping://activate?code=' . rawurlencode($code)) :
       <div class="code-box" id="actCode"><?=e($formattedCode)?></div>
       <div class="timer" id="countdown">اعتبار باقی‌مانده: ۳۰:۰۰</div>
       <button type="button" class="btn" id="copyBtn">کپی کد فعال‌سازی</button>
-      <a class="btn btn-cyan" href="<?=e($deepLink)?>">باز کردن مستقیم در اپلیکیشن AsamPing Pro</a>
+      <a class="btn btn-cyan" href="<?=e($deepLink)?>">باز کردن مستقیم در اپلیکیشن AsamPing</a>
       <div class="qr-wrap" id="qrBox" aria-label="QR کد فعال‌سازی"></div>
       <p style="text-align:center;color:#e9d5ff;font-size:12px">این کد یک‌بارمصرف است و فقط روی یک دستگاه جدید مصرف می‌شود. آن را در اختیار دیگران قرار ندهید.</p>
     </section>
@@ -323,7 +322,7 @@ $deepLink = $code !== '' ? ('asamping://activate?code=' . rawurlencode($code)) :
               <div>
                 <?php if (!empty($d['device_os'])): ?><span class="meta-badge"><?=e((string)$d['device_os'])?></span><?php endif ?>
                 <?php if (!empty($d['app_version'])): ?><span class="meta-badge">v<?=e((string)$d['app_version'])?></span><?php endif ?>
-                <span class="meta-badge"><?=e((string)($d['last_seen_at'] ?? ''))?></span>
+                <span class="meta-badge">آخرین فعالیت: <?=e(function_exists('toJalali') ? toJalali($d['last_seen_at'] ?? '') : (string)($d['last_seen_at'] ?? ''))?></span>
               </div>
             </div>
             <?php if ($canRemoveDevice): ?>

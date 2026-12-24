@@ -21,11 +21,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
-import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Logout
 import androidx.compose.material.icons.rounded.OpenInBrowser
-import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.SystemUpdate
@@ -66,11 +64,9 @@ fun SettingsScreen(
     onBack: () -> Unit,
     onLanguageChange: (AppLanguage) -> Unit,
     onOpenDiagnostics: () -> Unit,
-    onRefreshSub: () -> Unit,
     onOpenWebsite: () -> Unit,
     onCheckUpdate: () -> Unit,
     onChangeSubscription: () -> Unit,
-    onAboutClick: () -> Unit,
     onRevokeClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -200,15 +196,6 @@ fun SettingsScreen(
                     cornerRadius = 20.dp,
                 ) {
                     Column(modifier = Modifier.padding(vertical = 4.dp)) {
-                        if (state.isAuthenticated) {
-                            SettingsActionRow(
-                                icon = Icons.Rounded.Refresh,
-                                title = strings.settingsRefreshSub,
-                                onClick = onRefreshSub,
-                                testTag = "settings_refresh_sub",
-                            )
-                            HorizontalDivider(color = AsamDivider, modifier = Modifier.padding(horizontal = 16.dp))
-                        }
                         if (!state.isAuthenticated) {
                             SettingsActionRow(
                                 icon = Icons.Rounded.SwapHoriz,
@@ -237,14 +224,6 @@ fun SettingsScreen(
                             title = strings.settingsWebsite,
                             onClick = onOpenWebsite,
                             testTag = "settings_website",
-                        )
-                        HorizontalDivider(color = AsamDivider, modifier = Modifier.padding(horizontal = 16.dp))
-                        SettingsActionRow(
-                            icon = Icons.Rounded.Info,
-                            title = strings.settingsAbout,
-                            trailingText = "v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
-                            onClick = onAboutClick,
-                            testTag = "settings_about",
                         )
                         if (state.isAuthenticated) {
                             HorizontalDivider(color = AsamDivider, modifier = Modifier.padding(horizontal = 16.dp))

@@ -98,7 +98,7 @@ try {
             $downloadUrl = 'https://' . ($hostRaw !== '' ? $hostRaw : 'asamping.ir') . $dirRaw . '/Asamping.apk';
 
             $payload = [
-                'name' => 'AsamPing Pro',
+                'name' => 'AsamPing',
                 'version' => $verName,
                 'version_code' => $verCode,
                 'build_date' => gmdate('Y-m-d'),
@@ -159,7 +159,7 @@ $currentRelease = is_file($verFile) ? (json_decode((string)@file_get_contents($v
 $apkFile = __DIR__ . '/Asamping.apk';
 $apkExists = is_file($apkFile);
 $apkSizeMb = $apkExists ? round((float)@filesize($apkFile) / 1048576, 2) : 0.0;
-$apkUpdated = $apkExists ? gmdate('Y-m-d H:i', (int)@filemtime($apkFile)) : '—';
+$apkUpdated = $apkExists ? (function_exists('toJalali') ? toJalali((int)@filemtime($apkFile)) : gmdate('Y-m-d H:i', (int)@filemtime($apkFile))) : '—';
 
 $stats = [
     'active_devices' => 0,
@@ -188,13 +188,13 @@ try {
     $params = [];
     if ($search !== '') {
         $like = '%' . $search . '%';
-        $where .= ' AND (u.username LIKE ? OR s.service_code LIKE ? OR d.device_name LIKE ?)';
-        $params = [$like, $like, $like];
+        $where .= ' AND (u.username LIKE ? OR u.mobile LIKE ? OR s.service_code LIKE ? OR s.vpn_username LIKE ? OR d.device_name LIKE ?)';
+        $params = [$like, $like, $like, $like, $like];
     }
 
     try {
         $st = db()->prepare(
-            'SELECT d.id, d.device_name, d.device_os, d.app_version, d.last_seen_at, d.expires_at, s.service_code, u.username ' .
+            'SELECT d.id, d.device_name, d.device_os, d.app_version, d.last_seen_at, d.expires_at, s.service_code, s.vpn_username, u.username, u.mobile ' .
             'FROM ap_purchase_devices d ' .
             'JOIN services s ON d.service_id = s.id AND d.user_id = s.user_id ' .
             'JOIN users u ON u.id = d.user_id ' .
@@ -203,14 +203,21 @@ try {
         $st->execute($params);
         $devices = $st->fetchAll(PDO::FETCH_ASSOC);
     } catch (Throwable $ignored) {
+        $fallbackWhere = 'WHERE d.revoked_at IS NULL AND d.expires_at > NOW()';
+        $fallbackParams = [];
+        if ($search !== '') {
+            $like = '%' . $search . '%';
+            $fallbackWhere .= ' AND (u.username LIKE ? OR s.service_code LIKE ? OR d.device_name LIKE ?)';
+            $fallbackParams = [$like, $like, $like];
+        }
         $st = db()->prepare(
             'SELECT d.id, d.device_name, d.last_seen_at, d.expires_at, s.service_code, u.username ' .
             'FROM ap_purchase_devices d ' .
             'JOIN services s ON d.service_id = s.id AND d.user_id = s.user_id ' .
             'JOIN users u ON u.id = d.user_id ' .
-            $where . ' ORDER BY d.last_seen_at DESC LIMIT 150'
+            $fallbackWhere . ' ORDER BY d.last_seen_at DESC LIMIT 150'
         );
-        $st->execute($params);
+        $st->execute($fallbackParams);
         $devices = $st->fetchAll(PDO::FETCH_ASSOC);
     }
 } catch (Throwable $e) {
@@ -222,7 +229,7 @@ try {
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>مدیریت اپلیکیشن آسام پینگ پرو</title>
+<title>مدیریت اپلیکیشن AsamPing</title>
 <style>
   :root{
     --bg:#080619;--card:#17112F;--primary:#9333EA;--neon:#C026FF;--bright:#D946EF;
@@ -290,12 +297,11 @@ try {
 <body>
 <div class="wrap">
   <header>
-    <div class="brand"><div class="mark">A</div><span>مدیریت AsamPing Pro</span></div>
+    <div class="brand"><div class="mark">A</div><span>مدیریت AsamPing</span></div>
     <nav class="nav">
       <a href="feature_admin.php">مدیریت امکانات</a>
       <a href="messages47.php">پیام‌های داخل اپ</a>
       <a href="unlimited_admin.php">پلن چندکاربره</a>
-      <a href="status.php">وضعیت سرور</a>
       <a href="amir.php">پنل اصلی ←</a>
     </nav>
   </header>
@@ -375,7 +381,7 @@ try {
   <section class="card">
     <h2>دستگاه‌های مجاز (حداکثر ۱۵۰ مورد اخیر)</h2>
     <form method="get" class="row-actions" style="margin-bottom:14px">
-      <input type="search" name="q" value="<?=e($search)?>" placeholder="جستجو بر اساس نام کاربری، کد سرویس یا نام دستگاه..." style="flex:1;margin:0">
+      <input type="search" name="q" value="<?=e($search)?>" placeholder="جستجو با شماره تماس، نام کاربری، نام کانفیگ یا شناسه سرویس..." style="flex:1;margin:0">
       <button type="submit" class="secondary">جستجو</button>
       <?php if ($search !== ''): ?><a href="app_admin.php" style="color:var(--muted);font-size:13px">پاک کردن</a><?php endif ?>
     </form>
@@ -390,7 +396,7 @@ try {
               <span class="badge"><?=e((string)$d['device_name'])?></span>
               <?php if (!empty($d['device_os'])): ?><span class="badge"><?=e((string)$d['device_os'])?></span><?php endif ?>
               <?php if (!empty($d['app_version'])): ?><span class="badge">v<?=e((string)$d['app_version'])?></span><?php endif ?>
-              <span class="badge"><?=e((string)($d['last_seen_at'] ?? ''))?></span>
+              <span class="badge">آخرین فعالیت: <?=e(function_exists('toJalali') ? toJalali($d['last_seen_at'] ?? '') : (string)($d['last_seen_at'] ?? ''))?></span>
             </div>
           </div>
           <form method="post" onsubmit="return confirm('دسترسی این دستگاه لغو شود؟');">

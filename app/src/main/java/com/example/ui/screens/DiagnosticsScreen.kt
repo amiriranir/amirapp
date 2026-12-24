@@ -29,17 +29,11 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
-import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.ErrorOutline
-import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.NetworkCheck
-import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -90,8 +84,6 @@ import com.example.ui.theme.AsamTextPrimary
 import com.example.ui.theme.AsamTextSecondary
 import com.example.ui.theme.AsamVioletSecondary
 import com.example.ui.theme.JetBrainsMonoFamily
-import java.text.SimpleDateFormat
-import java.util.Date
 import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.cos
@@ -186,54 +178,6 @@ fun DiagnosticsScreen(
                         style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                         color = pathAccent,
                     )
-                }
-
-                Spacer(modifier = Modifier.height(6.dp))
-
-                Text(
-                    text = strings.diagSafeNote,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = AsamTextSecondary,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.padding(horizontal = 12.dp),
-                )
-
-                Spacer(modifier = Modifier.height(14.dp))
-
-                // Data-saver vs Standard selector
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(AsamCardBg.copy(alpha = 0.85f))
-                        .border(1.dp, AsamBorderSubtle, RoundedCornerShape(14.dp))
-                        .padding(4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    SpeedTestProfile.entries.forEach { profile ->
-                        val selected = st.profile == profile
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(
-                                    if (selected) Brush.horizontalGradient(listOf(AsamVioletSecondary, AsamPurpleNeon))
-                                    else Brush.horizontalGradient(listOf(Color.Transparent, Color.Transparent)),
-                                )
-                                .testTag("diag_profile_${profile.name.lowercase()}")
-                                .clickable(enabled = !isRunning) { onProfileChange(profile) }
-                                .padding(vertical = 9.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                text = if (strings.isRtl) profile.labelFa else profile.labelEn,
-                                style = MaterialTheme.typography.labelMedium.copy(
-                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                ),
-                                color = if (selected) AsamTextPrimary else AsamTextSecondary,
-                            )
-                        }
-                    }
                 }
 
                 Spacer(modifier = Modifier.height(14.dp))
@@ -375,155 +319,6 @@ fun DiagnosticsScreen(
                                     .fillMaxWidth()
                                     .height(112.dp),
                             )
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(14.dp))
-
-                // Backend & Xray Core Health Checklist Card
-                GlassCard(
-                    modifier = Modifier.fillMaxWidth(),
-                    borderColor = AsamBorderSubtle,
-                    cornerRadius = 20.dp,
-                ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Security,
-                                    contentDescription = null,
-                                    tint = AsamPurpleBright,
-                                    modifier = Modifier.size(20.dp),
-                                )
-                                Text(
-                                    text = strings.diagHealthTitle,
-                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = AsamTextPrimary,
-                                )
-                            }
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(AsamPurpleDeep.copy(alpha = 0.7f))
-                                    .border(1.dp, AsamPurpleNeon.copy(alpha = 0.5f), RoundedCornerShape(10.dp))
-                                    .testTag("diag_check_health_button")
-                                    .clickable(enabled = !st.backendHealth.checking, onClick = onCheckHealth)
-                                    .padding(horizontal = 12.dp, vertical = 6.dp),
-                            ) {
-                                if (st.backendHealth.checking) {
-                                    CircularProgressIndicator(
-                                        color = AsamPurpleBright,
-                                        strokeWidth = 2.dp,
-                                        modifier = Modifier.size(14.dp),
-                                    )
-                                } else {
-                                    Text(
-                                        text = strings.diagCheckHealth,
-                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                        color = AsamTextPrimary,
-                                    )
-                                }
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.height(10.dp))
-                        HealthStatusRow(
-                            label = strings.diagXrayCore,
-                            value = if (state.telemetry.engineAvailable) strings.diagEngineReady else strings.diagEngineMissing,
-                            ok = state.telemetry.engineAvailable,
-                        )
-                        HorizontalDivider(color = AsamDivider, modifier = Modifier.padding(vertical = 8.dp))
-                        val bh = st.backendHealth
-                        HealthStatusRow(
-                            label = strings.diagBackendReach,
-                            value = when {
-                                bh.checking -> "…"
-                                !bh.checked -> "—"
-                                bh.reachable -> "HTTP ${bh.statusCode ?: ""} • ${bh.rttMs ?: "—"} ms"
-                                else -> bh.error ?: "Unreachable"
-                            },
-                            ok = bh.checked && bh.reachable,
-                            neutral = !bh.checked,
-                        )
-                    }
-                }
-
-                // Last recorded test result card
-                st.lastResult?.let { last ->
-                    Spacer(modifier = Modifier.height(14.dp))
-                    GlassCard(
-                        modifier = Modifier.fillMaxWidth(),
-                        borderColor = AsamBorderSubtle.copy(alpha = 0.6f),
-                        cornerRadius = 18.dp,
-                    ) {
-                        Column(modifier = Modifier.padding(14.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.History,
-                                        contentDescription = null,
-                                        tint = AsamTextSecondary,
-                                        modifier = Modifier.size(16.dp),
-                                    )
-                                    Text(
-                                        text = strings.diagLastTest,
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = AsamTextSecondary,
-                                    )
-                                }
-                                Text(
-                                    text = formatTime(last.timestampMillis),
-                                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFamily),
-                                    color = AsamTextSecondary,
-                                )
-                            }
-                            Spacer(modifier = Modifier.height(8.dp))
-                            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                ) {
-                                    Text(
-                                        text = "Ping: ${Formatters.formatPing(last.latencyMs)}",
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            fontFamily = JetBrainsMonoFamily,
-                                            fontWeight = FontWeight.Bold,
-                                        ),
-                                        color = AsamGold,
-                                    )
-                                    Text(
-                                        text = "↓ ${Formatters.formatMbps(last.downloadMbps)} Mbps",
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            fontFamily = JetBrainsMonoFamily,
-                                            fontWeight = FontWeight.Bold,
-                                        ),
-                                        color = AsamCyanFree,
-                                    )
-                                    Text(
-                                        text = "↑ ${Formatters.formatMbps(last.uploadMbps)} Mbps",
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            fontFamily = JetBrainsMonoFamily,
-                                            fontWeight = FontWeight.Bold,
-                                        ),
-                                        color = AsamPurpleBright,
-                                    )
-                                }
-                            }
                         }
                     }
                 }
@@ -863,53 +658,4 @@ private fun LegendDot(color: Color, label: String) {
             color = AsamTextSecondary,
         )
     }
-}
-
-@Composable
-private fun HealthStatusRow(
-    label: String,
-    value: String,
-    ok: Boolean,
-    neutral: Boolean = false,
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(text = label, style = MaterialTheme.typography.bodySmall, color = AsamTextSecondary)
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            if (!neutral) {
-                Icon(
-                    imageVector = if (ok) Icons.Rounded.CheckCircle else Icons.Rounded.ErrorOutline,
-                    contentDescription = null,
-                    tint = if (ok) AsamConnected else AsamGold,
-                    modifier = Modifier.size(16.dp),
-                )
-            }
-            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                Text(
-                    text = value,
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontFamily = JetBrainsMonoFamily,
-                        fontWeight = FontWeight.Bold,
-                    ),
-                    color = when {
-                        neutral -> AsamTextSecondary
-                        ok -> AsamConnected
-                        else -> AsamGold
-                    },
-                )
-            }
-        }
-    }
-}
-
-private fun formatTime(millis: Long): String {
-    return runCatching {
-        SimpleDateFormat("MM/dd HH:mm", Locale.US).format(Date(millis))
-    }.getOrDefault("—")
 }

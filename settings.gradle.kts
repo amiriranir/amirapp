@@ -22,6 +22,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "AsamPing Pro"
+rootProject.name = "AsamPing"
 
 include(":app")

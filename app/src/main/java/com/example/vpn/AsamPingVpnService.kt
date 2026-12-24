@@ -157,13 +157,13 @@ class AsamPingVpnService : VpnService() {
     private fun establishTunInterface(sessionName: String): ParcelFileDescriptor? {
         return runCatching {
             val builder = Builder()
-                .setSession("AsamPing Pro - ${sessionName.take(24)}")
+                .setSession("AsamPing - ${sessionName.take(24)}")
                 .setMtu(1500)
                 .addAddress("172.19.0.1", 30)
                 .addRoute("0.0.0.0", 0)
                 .addDnsServer("1.1.1.1")
                 .addDnsServer("8.8.8.8")
-            // Disallow our own package so Xray outbound sockets bypass TUN and avoid routing loops
+            // Disallow our own package so outbound sockets bypass TUN and avoid routing loops
             runCatching { builder.addDisallowedApplication(packageName) }
             builder.establish()
         }.getOrNull()

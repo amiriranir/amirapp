@@ -12,7 +12,7 @@ $versionPath = __DIR__ . '/version.json';
 $verRaw = is_file($versionPath) ? json_decode((string)@file_get_contents($versionPath), true) : null;
 $appInfo = is_array($verRaw) ? $verRaw : [];
 
-$appName = (string)($appInfo['name'] ?? 'AsamPing Pro');
+$appName = (string)($appInfo['name'] ?? 'AsamPing');
 $appVersion = (string)($appInfo['version'] ?? '0.3');
 $appBuild = (int)($appInfo['version_code'] ?? 3);
 $buildDate = (string)($appInfo['build_date'] ?? '');
@@ -103,7 +103,6 @@ $downloadAllowed = feature43('app_download');
     <div class="brand"><div class="mark">A</div><span><?=e($appName)?></span></div>
     <nav class="nav">
       <a href="mobile.php">فعال‌سازی کد</a>
-      <a href="status.php">وضعیت سرور</a>
       <a href="dashboard.php?tab=services">پنل کاربری</a>
       <a href="index.php">صفحه اصلی</a>
     </nav>
@@ -112,10 +111,10 @@ $downloadAllowed = feature43('app_download');
   <section class="hero">
     <div class="pill" id="liveBadge">● در حال بررسی وضعیت API...</div>
     <h1>اپلیکیشن اختصاصی <?=e($appName)?></h1>
-    <p>اتصال سریع گیمینگ با هستهٔ بومی Xray، انتخاب هوشمند کم‌پینگ‌ترین سرور، مدیریت دستگاه‌ها، تست سرعت ایزوله و فعال‌سازی آسان با کد ۱۶ رقمی یا لینک مستقیم.</p>
+    <p>اتصال سریع و پایدار، انتخاب هوشمند کم‌پینگ‌ترین سرور، مدیریت دستگاه‌ها، عیب‌یابی اتصال و فعال‌سازی آسان با کد ۱۶ رقمی یا لینک مستقیم.</p>
     <div class="cta-row">
       <?php if ($downloadAllowed): ?>
-        <a class="btn" download href="<?=e($downloadUrl)?>">دانلود اندروید (نسخه <?=e($appVersion)?>)</a>
+        <a class="btn" download href="<?=e($downloadUrl)?>">دانلود برنامه اندروید (نسخه <?=e($appVersion)?>)</a>
       <?php else: ?>
         <span class="btn btn-outline">دانلود موقتاً غیرفعال است</span>
       <?php endif ?>
@@ -123,7 +122,7 @@ $downloadAllowed = feature43('app_download');
     </div>
     <div class="meta">
       <span>نسخه: <bdi><?=e($appVersion)?> (<?= (int)$appBuild ?>)</bdi></span>
-      <?php if ($buildDate !== ''): ?><span>تاریخ انتشار: <bdi><?=e($buildDate)?></bdi></span><?php endif ?>
+      <?php if ($buildDate !== ''): ?><span>تاریخ انتشار: <bdi><?=e(function_exists('toJalali') ? toJalali($buildDate, false) : $buildDate)?></bdi></span><?php endif ?>
       <?php if ($apkExists): ?><span>حجم فایل: <bdi><?=e((string)$apkSizeMb)?> MB</bdi></span><?php endif ?>
       <span>اندروید ۸.۰ به بالا</span>
     </div>
@@ -142,8 +141,8 @@ $downloadAllowed = feature43('app_download');
   <section class="grid">
     <div class="card">
       <div class="icon-badge">⚡</div>
-      <h3>هستهٔ بومی Xray Core</h3>
-      <p>پشتیبانی از تونل سیستم اندروید برای VLESS و VMess با مسیریابی بهینه و نمایش لحظه‌ای سرعت و پینگ.</p>
+      <h3>اتصال سریع و پایدار</h3>
+      <p>پشتیبانی از تونل سیستم اندروید با مسیریابی بهینه و نمایش لحظه‌ای سرعت و پینگ.</p>
     </div>
     <div class="card">
       <div class="icon-badge">📱</div>
@@ -152,8 +151,8 @@ $downloadAllowed = feature43('app_download');
     </div>
     <div class="card">
       <div class="icon-badge">🚀</div>
-      <h3>تست سرعت ایزوله</h3>
-      <p>اندازه‌گیری پینگ، جیتر، دانلود و آپلود بدون قطع شدن تونل VPN و با حالت صرفه‌جویی دیتا.</p>
+      <h3>عیب‌یابی اتصال</h3>
+      <p>اندازه‌گیری پینگ، جیتر، دانلود و آپلود برای بررسی کیفیت و پایداری شبکه.</p>
     </div>
     <div class="card">
       <div class="icon-badge">🔐</div>

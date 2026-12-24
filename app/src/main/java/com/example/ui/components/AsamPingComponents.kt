@@ -9,6 +9,7 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -32,12 +33,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.outlined.Devices
-import androidx.compose.material.icons.outlined.Dns
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.WorkspacePremium
 import androidx.compose.material.icons.rounded.Devices
-import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Settings
@@ -62,12 +61,15 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.R
 import com.example.data.AppRoute
 import com.example.data.AppStrings
 import com.example.data.CountryHint
@@ -88,59 +90,28 @@ import kotlin.math.PI
 import kotlin.math.sin
 
 /**
- * Stylized neon purple ribbon "A" brand mark matching the AsamPing visual identity.
+ * Glowing purple ribbon "A" brand mark from the user's official AsamPing identity.
  */
 @Composable
 fun AsamPingLogo(modifier: Modifier = Modifier, size: Dp = 44.dp) {
-    Canvas(modifier = modifier.size(size)) {
-        val w = this.size.width
-        val h = this.size.height
-
-        // Subtle purple radial aura behind mark
-        drawCircle(
-            brush = Brush.radialGradient(
-                colors = listOf(AsamPurpleNeon.copy(alpha = 0.42f), Color.Transparent),
-                center = Offset(w * 0.5f, h * 0.52f),
-                radius = w * 0.55f,
-            ),
-            radius = w * 0.55f,
-            center = Offset(w * 0.5f, h * 0.52f),
-        )
-
-        val outerA = Path().apply {
-            moveTo(w * 0.50f, h * 0.10f)
-            lineTo(w * 0.14f, h * 0.88f)
-            lineTo(w * 0.30f, h * 0.88f)
-            lineTo(w * 0.50f, h * 0.42f)
-            lineTo(w * 0.70f, h * 0.88f)
-            lineTo(w * 0.86f, h * 0.88f)
-            close()
+    Box(
+        modifier = modifier.size(size),
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(AsamPurpleNeon.copy(alpha = 0.36f), Color.Transparent),
+                    center = Offset(this.size.width * 0.5f, this.size.height * 0.52f),
+                    radius = this.size.width * 0.52f,
+                ),
+            )
         }
-        drawPath(
-            path = outerA,
-            brush = Brush.linearGradient(
-                colors = listOf(AsamPurpleBright, AsamPurpleNeon, AsamVioletSecondary),
-                start = Offset(w * 0.2f, 0f),
-                end = Offset(w * 0.85f, h),
-            ),
-        )
-
-        // Glowing crossbar ribbon sweeping through the A
-        val ribbon = Path().apply {
-            moveTo(w * 0.18f, h * 0.78f)
-            cubicTo(w * 0.38f, h * 0.62f, w * 0.62f, h * 0.54f, w * 0.78f, h * 0.48f)
-        }
-        drawPath(
-            path = ribbon,
-            brush = Brush.horizontalGradient(
-                colors = listOf(AsamCyanFree, AsamPurpleBright, AsamPurpleNeon),
-            ),
-            style = Stroke(width = w * 0.11f, cap = StrokeCap.Round, join = StrokeJoin.Round),
-        )
-        drawPath(
-            path = ribbon,
-            color = Color.White.copy(alpha = 0.55f),
-            style = Stroke(width = w * 0.03f, cap = StrokeCap.Round),
+        Image(
+            painter = painterResource(id = R.drawable.asamping_logo_mark),
+            contentDescription = "AsamPing",
+            contentScale = ContentScale.Fit,
+            modifier = Modifier.fillMaxSize(),
         )
     }
 }
@@ -386,7 +357,6 @@ fun AsamPingBottomBar(
 ) {
     val tabs = listOf(
         BottomNavTab(AppRoute.HOME, strings.navHome, Icons.Rounded.Home, Icons.Outlined.Home, "nav_home"),
-        BottomNavTab(AppRoute.SERVERS, strings.navServers, Icons.Rounded.Dns, Icons.Outlined.Dns, "nav_servers"),
         BottomNavTab(AppRoute.SUBSCRIPTION, strings.navSubscription, Icons.Rounded.WorkspacePremium, Icons.Outlined.WorkspacePremium, "nav_subscription"),
         BottomNavTab(AppRoute.DEVICES, strings.navDevices, Icons.Rounded.Devices, Icons.Outlined.Devices, "nav_devices"),
         BottomNavTab(AppRoute.SETTINGS, strings.navSettings, Icons.Rounded.Settings, Icons.Outlined.Settings, "nav_settings"),

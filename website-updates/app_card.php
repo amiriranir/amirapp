@@ -20,11 +20,10 @@ $isUnlimitedCard = ulCapacity((string)($appSid ?? '')) > 0;
   <?php endif; ?>
 <?php endif; ?>
 <?php if (empty($hideActivation)): ?>
-  <h3 style="margin:12px 0 10px;font-size:16px">اتصال با اپلیکیشن AsamPing Pro</h3>
+  <h3 style="margin:12px 0 10px;font-size:16px">اتصال با اپلیکیشن AsamPing</h3>
   <div style="display:flex;gap:8px;flex-wrap:wrap">
     <a class="btn btn-primary" href="mobile.php?sid=<?=rawurlencode((string)($appSid ?? ''))?>" style="background:linear-gradient(90deg,#7C3AED,#C026FF);border:none">دریافت کد فعال‌سازی / دستگاه‌ها</a>
-    <a class="btn btn-outline" href="app_download.php" style="border-color:rgba(34,211,238,.55);color:#22D3EE">دانلود اندروید</a>
-    <a class="btn btn-outline" href="status.php" style="border-color:rgba(147,51,234,.5);color:#B3B4CF">وضعیت سرور</a>
+    <a class="btn btn-outline" href="app_download.php" style="border-color:rgba(34,211,238,.55);color:#22D3EE">دانلود برنامه اندروید</a>
   </div>
 <?php endif; ?>
 </section>

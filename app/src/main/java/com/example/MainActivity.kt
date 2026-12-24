@@ -40,7 +40,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Logout
 import androidx.compose.material.icons.rounded.OpenInBrowser
 import androidx.compose.material.icons.rounded.Speed
@@ -78,6 +77,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.AppRoute
 import com.example.data.AsamPingEndpoints
+import com.example.data.PersianDate
 import com.example.data.VpnConnectionState
 import com.example.ui.AsamPingViewModel
 import com.example.ui.components.AsamPingBottomBar
@@ -87,7 +87,6 @@ import com.example.ui.screens.ActivationScreen
 import com.example.ui.screens.DevicesScreen
 import com.example.ui.screens.DiagnosticsScreen
 import com.example.ui.screens.HomeScreen
-import com.example.ui.screens.ServersScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.SubscriptionScreen
 import com.example.ui.theme.AsamBgPrimary
@@ -189,7 +188,7 @@ class MainActivity : ComponentActivity() {
                                                     color = AsamTextPrimary,
                                                 )
                                                 Text(
-                                                    text = if (state.strings.isRtl) "آسام پینگ پرو" else "Gaming VPN",
+                                                    text = if (state.strings.isRtl) "آسام پینگ" else "Secure VPN",
                                                     style = MaterialTheme.typography.labelMedium,
                                                     color = AsamPurpleBright,
                                                 )
@@ -248,14 +247,7 @@ class MainActivity : ComponentActivity() {
                                     }
                                 }
 
-                                Spacer(modifier = Modifier.height(18.dp))
-
-                                Text(
-                                    text = if (state.strings.isRtl) "دسترسی سریع" else "QUICK ACTIONS",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = AsamTextSecondary,
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 6.dp),
-                                )
+                                Spacer(modifier = Modifier.height(14.dp))
 
                                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                     DrawerMenuRow(
@@ -319,17 +311,6 @@ class MainActivity : ComponentActivity() {
                                             viewModel.checkForAppUpdate(openDialog = true)
                                         },
                                     )
-                                    DrawerMenuRow(
-                                        title = state.strings.settingsAbout,
-                                        subtitle = if (state.strings.isRtl) "اطلاعات نسخه و هسته Xray" else "App & Xray core info",
-                                        icon = Icons.Rounded.Info,
-                                        accent = AsamPurpleBright,
-                                        selected = false,
-                                        onClick = {
-                                            scope.launch { drawerState.close() }
-                                            viewModel.showAboutDialog(true)
-                                        },
-                                    )
                                 }
 
                                 Spacer(modifier = Modifier.weight(1f))
@@ -352,7 +333,7 @@ class MainActivity : ComponentActivity() {
                                 }
 
                                 Text(
-                                    text = "${state.strings.brandName} Pro · Xray Core v26",
+                                    text = "${state.strings.brandName} · v${BuildConfig.VERSION_NAME}",
                                     style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFamily),
                                     color = AsamTextSecondary.copy(alpha = 0.65f),
                                     modifier = Modifier.align(Alignment.CenterHorizontally),
@@ -363,7 +344,6 @@ class MainActivity : ComponentActivity() {
                 ) {
                     val showBottomBar = state.route in setOf(
                         AppRoute.HOME,
-                        AppRoute.SERVERS,
                         AppRoute.SUBSCRIPTION,
                         AppRoute.DEVICES,
                         AppRoute.SETTINGS,
@@ -398,13 +378,13 @@ class MainActivity : ComponentActivity() {
                                 label = "route_transition",
                             ) { route ->
                                 when (route) {
-                                    AppRoute.HOME -> HomeScreen(
+                                    AppRoute.HOME, AppRoute.SERVERS -> HomeScreen(
                                         state = state,
                                         onMenuClick = { scope.launch { drawerState.open() } },
                                         onNoticeClick = { viewModel.showNoticeDialog(true) },
                                         onPowerClick = { handlePowerToggle() },
                                         onSelectServerClick = {
-                                            if (state.isAuthenticated) viewModel.navigateTo(AppRoute.SERVERS)
+                                            if (state.isAuthenticated) viewModel.navigateTo(AppRoute.DIAGNOSTICS)
                                             else viewModel.navigateTo(AppRoute.ACCESS_SELECTION)
                                         },
                                         onDiagnosticsClick = { viewModel.navigateTo(AppRoute.DIAGNOSTICS) },
@@ -424,13 +404,6 @@ class MainActivity : ComponentActivity() {
                                         onGetCodeFromWebsite = {
                                             openExternalHttps(this@MainActivity, AsamPingEndpoints.ACTIVATION_PAGE_URL)
                                         },
-                                    )
-                                    AppRoute.SERVERS -> ServersScreen(
-                                        state = state,
-                                        onBack = { viewModel.navigateBack() },
-                                        onTabChange = { viewModel.setServerTab(it) },
-                                        onRefresh = { viewModel.fetchAndProbeServers() },
-                                        onSelectServer = { viewModel.selectServer(it) },
                                     )
                                     AppRoute.SUBSCRIPTION -> SubscriptionScreen(
                                         state = state,
@@ -456,13 +429,11 @@ class MainActivity : ComponentActivity() {
                                         onBack = { viewModel.navigateBack() },
                                         onLanguageChange = { viewModel.toggleLanguage(it) },
                                         onOpenDiagnostics = { viewModel.navigateTo(AppRoute.DIAGNOSTICS) },
-                                        onRefreshSub = { viewModel.refreshSubscription(silent = false) },
                                         onOpenWebsite = {
                                             openExternalHttps(this@MainActivity, AsamPingEndpoints.OFFICIAL_SITE_URL)
                                         },
                                         onCheckUpdate = { viewModel.checkForAppUpdate(openDialog = true) },
                                         onChangeSubscription = { viewModel.navigateTo(AppRoute.ACCESS_SELECTION) },
-                                        onAboutClick = { viewModel.showAboutDialog(true) },
                                         onRevokeClick = { viewModel.requestRevokeDialog(true) },
                                     )
                                     AppRoute.DIAGNOSTICS -> DiagnosticsScreen(
@@ -544,37 +515,6 @@ class MainActivity : ComponentActivity() {
                                     modifier = Modifier.testTag("confirm_revoke_button"),
                                 ) {
                                     Text(state.strings.confirm, color = AsamError, fontWeight = FontWeight.Bold)
-                                }
-                            },
-                        )
-                    }
-
-                    // About dialog
-                    if (state.showAboutDialog) {
-                        AlertDialog(
-                            onDismissRequest = { viewModel.showAboutDialog(false) },
-                            containerColor = AsamCardBg,
-                            titleContentColor = AsamTextPrimary,
-                            textContentColor = AsamTextSecondary,
-                            title = {
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    AsamPingLogo(size = 28.dp)
-                                    Text("${state.strings.brandName} Pro", fontWeight = FontWeight.Bold)
-                                }
-                            },
-                            text = {
-                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    Text(state.strings.aboutBody)
-                                    Text(
-                                        text = "${state.strings.settingsVersion}: ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = AsamPurpleBright,
-                                    )
-                                }
-                            },
-                            confirmButton = {
-                                TextButton(onClick = { viewModel.showAboutDialog(false) }) {
-                                    Text(state.strings.ok, color = AsamPurpleBright)
                                 }
                             },
                         )
@@ -689,7 +629,7 @@ class MainActivity : ComponentActivity() {
                                                 val sizeMb = String.format(java.util.Locale.US, "%.1f MB", info.sizeBytes / 1_048_576.0)
                                                 Text(
                                                     text = listOfNotNull(
-                                                        info.buildDate.takeIf { it.isNotBlank() },
+                                                        info.buildDate.takeIf { it.isNotBlank() }?.let { PersianDate.formatDate(it) },
                                                         sizeMb,
                                                     ).joinToString("  •  "),
                                                     style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFamily),
@@ -697,7 +637,7 @@ class MainActivity : ComponentActivity() {
                                                 )
                                             } else if (info.buildDate.isNotBlank()) {
                                                 Text(
-                                                    text = info.buildDate,
+                                                    text = PersianDate.formatDate(info.buildDate),
                                                     style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFamily),
                                                     color = AsamTextSecondary,
                                                 )

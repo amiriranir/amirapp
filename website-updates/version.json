@@ -1,9 +1,9 @@
 {
-  "name": "AsamPing Pro",
+  "name": "AsamPing",
   "version": "0.3",
   "version_code": 3,
   "build_date": "2026-12-23",
-  "notes": "Xray Core v26.10.17 native TUN, real device management, device renaming, server inbox, deep-link activation, and VPN-safe network speed test diagnostics",
+  "notes": "Smart auto-reconnect, real device management, device renaming, server inbox notifications, deep-link activation, and connection diagnostics",
   "download_url": "https://asamping.ir/asamping/Asamping.apk",
   "min_supported_code": 1
 }

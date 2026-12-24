@@ -1,6 +1,6 @@
 {
-  "name": "AsamPing Pro",
-  "description": "Native Android VPN client for AsamPing with Xray Core architecture, Persian RTL interface, activation-code authentication, and VPN-safe network speed diagnostics.",
+  "name": "AsamPing",
+  "description": "Native Android VPN client for AsamPing with Persian RTL interface, activation-code authentication, and network speed diagnostics.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

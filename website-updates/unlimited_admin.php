@@ -119,17 +119,31 @@ try {
 
     if ($search !== '') {
         $like = '%' . $search . '%';
-        $st = db()->prepare(
-            'SELECT s.service_code, u.username, COALESCE(ul.seats, 1) AS seats, ' .
-            '(SELECT COUNT(*) FROM ap_purchase_devices d WHERE d.service_id = s.id AND d.revoked_at IS NULL AND d.expires_at > NOW()) AS active_devices ' .
-            'FROM services s ' .
-            'JOIN users u ON u.id = s.user_id ' .
-            'LEFT JOIN ap_unlimited ul ON ul.service_code = s.service_code ' .
-            'WHERE u.username LIKE ? OR s.service_code LIKE ? ' .
-            'ORDER BY s.id DESC LIMIT 120'
-        );
-        $st->execute([$like, $like]);
-        $serviceChoices = $st->fetchAll(PDO::FETCH_ASSOC);
+        try {
+            $st = db()->prepare(
+                'SELECT s.service_code, s.vpn_username, u.username, u.mobile, COALESCE(ul.seats, 1) AS seats, ' .
+                '(SELECT COUNT(*) FROM ap_purchase_devices d WHERE d.service_id = s.id AND d.revoked_at IS NULL AND d.expires_at > NOW()) AS active_devices ' .
+                'FROM services s ' .
+                'JOIN users u ON u.id = s.user_id ' .
+                'LEFT JOIN ap_unlimited ul ON ul.service_code = s.service_code ' .
+                'WHERE u.username LIKE ? OR u.mobile LIKE ? OR s.service_code LIKE ? OR s.vpn_username LIKE ? ' .
+                'ORDER BY s.id DESC LIMIT 120'
+            );
+            $st->execute([$like, $like, $like, $like]);
+            $serviceChoices = $st->fetchAll(PDO::FETCH_ASSOC);
+        } catch (Throwable $ignored) {
+            $st = db()->prepare(
+                'SELECT s.service_code, u.username, COALESCE(ul.seats, 1) AS seats, ' .
+                '(SELECT COUNT(*) FROM ap_purchase_devices d WHERE d.service_id = s.id AND d.revoked_at IS NULL AND d.expires_at > NOW()) AS active_devices ' .
+                'FROM services s ' .
+                'JOIN users u ON u.id = s.user_id ' .
+                'LEFT JOIN ap_unlimited ul ON ul.service_code = s.service_code ' .
+                'WHERE u.username LIKE ? OR s.service_code LIKE ? ' .
+                'ORDER BY s.id DESC LIMIT 120'
+            );
+            $st->execute([$like, $like]);
+            $serviceChoices = $st->fetchAll(PDO::FETCH_ASSOC);
+        }
     } else {
         $st = db()->query(
             'SELECT s.service_code, u.username, COALESCE(ul.seats, 1) AS seats, ' .
@@ -243,7 +257,6 @@ try {
       <a href="app_admin.php">مدیریت اپ</a>
       <a href="feature_admin.php">امکانات</a>
       <a href="messages47.php">پیام‌ها</a>
-      <a href="status.php">وضعیت سرور</a>
       <a href="amir.php">پنل اصلی ←</a>
     </nav>
   </header>
@@ -264,7 +277,7 @@ try {
   <section class="card">
     <h2>تنظیم سریع ظرفیت برای یک کاربر / سرویس</h2>
     <form method="get" class="row-actions" style="margin-bottom:14px">
-      <input type="search" name="q" value="<?=e($search)?>" placeholder="جستجو بر اساس نام کاربری یا کد سرویس..." style="flex:1;margin:0">
+      <input type="search" name="q" value="<?=e($search)?>" placeholder="جستجو با شماره تماس، نام کاربری، نام کانفیگ یا شناسه..." style="flex:1;margin:0">
       <button type="submit" class="secondary">جستجو</button>
       <?php if ($search !== ''): ?><a href="unlimited_admin.php" style="color:var(--muted);font-size:13px">همه</a><?php endif ?>
     </form>

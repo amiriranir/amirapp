@@ -69,7 +69,7 @@ function mobileFormatVersionInfo(): array {
         $sha256 = '';
     }
     return [
-        'name' => (string)($raw['name'] ?? 'AsamPing Pro'),
+        'name' => (string)($raw['name'] ?? 'AsamPing'),
         'version' => (string)($raw['version'] ?? '0.3'),
         'version_code' => (int)($raw['version_code'] ?? 3),
         'build_date' => (string)($raw['build_date'] ?? ''),

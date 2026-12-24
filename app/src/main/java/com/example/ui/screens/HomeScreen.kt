@@ -231,12 +231,35 @@ fun HomeScreen(
                             modifier = Modifier.size(24.dp),
                         )
                     }
-                    if (state.serverNotice.isNotBlank()) {
+                    if (state.unreadMessageCount > 0) {
                         Box(
                             modifier = Modifier
-                                .size(9.dp)
+                                .align(Alignment.TopEnd)
+                                .padding(top = 6.dp, end = 6.dp)
+                                .clip(CircleShape)
+                                .background(AsamError)
+                                .border(1.dp, AsamBgPrimary, CircleShape)
+                                .padding(horizontal = 5.dp, vertical = 1.dp)
+                                .testTag("home_notice_badge"),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = if (state.unreadMessageCount > 99) "99+" else state.unreadMessageCount.toString(),
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = JetBrainsMonoFamily,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 10.sp,
+                                ),
+                                color = Color.White,
+                                maxLines = 1,
+                            )
+                        }
+                    } else if (state.serverNotice.isNotBlank()) {
+                        Box(
+                            modifier = Modifier
                                 .align(Alignment.TopEnd)
                                 .padding(top = 10.dp, end = 10.dp)
+                                .size(9.dp)
                                 .clip(CircleShape)
                                 .background(AsamGold),
                         )
@@ -273,19 +296,19 @@ fun HomeScreen(
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            // Selected server pill + quick speed test chip
+            // Quick speed test / activation chip (no server name displayed)
             Row(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                SurfaceChip(
-                    label = state.selectedServer?.config?.displayName
-                        ?: if (state.isAuthenticated) strings.navServers
-                        else if (strings.isRtl) "ورود کد اشتراک" else "Enter code",
-                    accent = if (connState == VpnConnectionState.CONNECTED) AsamConnected else AsamPurpleBright,
-                    onClick = onSelectServerClick,
-                    testTag = "home_server_chip",
-                )
+                if (!state.isAuthenticated) {
+                    SurfaceChip(
+                        label = if (strings.isRtl) "ورود کد اشتراک" else "Enter code",
+                        accent = AsamPurpleBright,
+                        onClick = onSelectServerClick,
+                        testTag = "home_activate_chip",
+                    )
+                }
 
                 SurfaceChip(
                     label = strings.openSpeedTest,
@@ -514,19 +537,15 @@ fun HomeScreen(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
-                        Text(
-                            text = when {
-                                state.selectedServer != null -> state.selectedServer!!.config.displayName
-                                state.isAuthenticated ->
-                                    if (strings.isRtl) "متصل به سریع‌ترین سرور" else "Connected to fastest server"
-                                else ->
-                                    if (strings.isRtl) "برای شروع، کد دریافتی از سایت را وارد کنید" else "Enter your code from the website"
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = AsamTextSecondary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                        if (!state.isAuthenticated && connState != VpnConnectionState.CONNECTED) {
+                            Text(
+                                text = if (strings.isRtl) "برای شروع، کد دریافتی از سایت را وارد کنید" else "Enter your code from the website",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = AsamTextSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
                     Icon(
                         imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,

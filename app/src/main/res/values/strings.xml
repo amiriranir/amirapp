@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">AsamPing Pro</string>
+    <string name="app_name">AsamPing</string>
     <string name="app_name_fa">آسام پینگ</string>
     <string name="vpn_notification_channel_name">وضعیت اتصال VPN</string>
     <string name="vpn_notification_channel_desc">نمایش وضعیت تونل رمزنگاری‌شده آسام پینگ</string>

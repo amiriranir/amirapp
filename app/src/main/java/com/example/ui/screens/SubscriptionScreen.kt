@@ -32,7 +32,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -48,6 +47,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.data.Formatters
+import com.example.data.PersianDate
 import com.example.ui.MainUiState
 import com.example.ui.components.AmbientEnergyWaves
 import com.example.ui.components.CrownBadge
@@ -245,11 +245,11 @@ fun SubscriptionScreen(
                             )
                             sub.startDate?.let {
                                 HorizontalDivider(color = AsamDivider)
-                                DetailRow(icon = Icons.Rounded.CalendarMonth, label = strings.fieldStartDate, value = it, monospace = true)
+                                DetailRow(icon = Icons.Rounded.CalendarMonth, label = strings.fieldStartDate, value = PersianDate.formatDate(it), monospace = true)
                             }
                             sub.endDate?.let {
                                 HorizontalDivider(color = AsamDivider)
-                                DetailRow(icon = Icons.Rounded.CalendarMonth, label = strings.fieldEndDate, value = it, monospace = true)
+                                DetailRow(icon = Icons.Rounded.CalendarMonth, label = strings.fieldEndDate, value = PersianDate.formatDate(it), monospace = true)
                             }
                             HorizontalDivider(color = AsamDivider)
                             DetailRow(
@@ -286,27 +286,6 @@ fun SubscriptionScreen(
                             sub.activeDevices?.let {
                                 HorizontalDivider(color = AsamDivider)
                                 DetailRow(icon = Icons.Rounded.Devices, label = strings.fieldActiveDevices, value = it.toString(), monospace = true)
-                            }
-
-                            if (!sub.isUnlimitedTraffic) {
-                                Spacer(modifier = Modifier.height(10.dp))
-                                LinearProgressIndicator(
-                                    progress = { sub.usageFraction },
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(8.dp)
-                                        .clip(RoundedCornerShape(50)),
-                                    color = if (sub.usageFraction > 0.85f) AsamError else AsamPurpleBright,
-                                    trackColor = AsamPurpleDeep.copy(alpha = 0.55f),
-                                )
-                                Text(
-                                    text = "${(sub.usageFraction * 100).toInt()}%",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFamily),
-                                    color = AsamTextSecondary,
-                                    modifier = Modifier
-                                        .align(Alignment.End)
-                                        .padding(top = 4.dp, bottom = 6.dp),
-                                )
                             }
                         }
                     }

@@ -52,7 +52,7 @@
             </intent-filter>
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="VPN tunnel service for encrypted network routing via Xray Core" />
+                android:value="VPN tunnel service for encrypted network routing" />
         </service>
 
         <provider

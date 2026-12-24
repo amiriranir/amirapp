@@ -82,6 +82,8 @@ data class MainUiState(
     val strings: AppStrings get() = Localization.forLanguage(language)
     val selectedServer: VpnServerItem?
         get() = servers.firstOrNull { it.config.id == selectedServerId } ?: servers.firstOrNull()
+    val unreadMessageCount: Int
+        get() = serverMessages.count { !it.seen }
 }
 
 class AsamPingViewModel(application: Application) : AndroidViewModel(application) {
@@ -92,9 +94,13 @@ class AsamPingViewModel(application: Application) : AndroidViewModel(application
     private val updateInstaller = AppUpdateInstaller(application)
 
     private var syncLoopJob: Job? = null
+    private var messageLoopJob: Job? = null
     private var speedTestJob: Job? = null
     private var updateDownloadJob: Job? = null
     private var isForegroundVisible = false
+    private var userWantsConnected = false
+    private val failedServerIds = mutableSetOf<String>()
+    private var lastObservedConnState: VpnConnectionState = VpnConnectionState.DISCONNECTED
 
     private val _uiState = MutableStateFlow(
         MainUiState(
@@ -115,20 +121,51 @@ class AsamPingViewModel(application: Application) : AndroidViewModel(application
         AsamPingVpnService.refreshEngineAvailability(application)
         viewModelScope.launch {
             AsamPingVpnService.telemetry.collect { telemetry ->
+                val prevState = lastObservedConnState
+                lastObservedConnState = telemetry.state
+
+                if (telemetry.state == VpnConnectionState.CONNECTED) {
+                    failedServerIds.clear()
+                }
+
+                val isRecoverableFailure = telemetry.state == VpnConnectionState.FAILED &&
+                    telemetry.errorMessage !in setOf("LIBV2RAY_MISSING", "VPN_PERMISSION_DENIED", "TUN_CREATE_FAILED")
+                val isUnexpectedDrop = prevState == VpnConnectionState.CONNECTED &&
+                    telemetry.state == VpnConnectionState.DISCONNECTED
+
+                if (userWantsConnected && (isRecoverableFailure || isUnexpectedDrop)) {
+                    telemetry.activeServerId?.takeIf { it.isNotBlank() }?.let { failedServerIds.add(it) }
+                    val stateSnap = _uiState.value
+                    val fallback = stateSnap.servers
+                        .filter { it.config.id !in failedServerIds }
+                        .sortedWith(
+                            compareBy<VpnServerItem>(
+                                { !it.probe.reachable },
+                                { it.probe.latencyMs ?: Int.MAX_VALUE },
+                            ),
+                        )
+                        .firstOrNull()
+                    if (fallback != null && stateSnap.isAuthenticated && stateSnap.subscription?.active != false) {
+                        tokenStore.saveSelectedServerId(fallback.config.id)
+                        _uiState.update { it.copy(telemetry = telemetry, selectedServerId = fallback.config.id) }
+                        connectSelectedServer(isFailover = true)
+                        return@collect
+                    } else {
+                        // All servers exhausted — stop retrying quietly
+                        userWantsConnected = false
+                        failedServerIds.clear()
+                    }
+                }
+
                 _uiState.update { state ->
                     val errBanner = telemetry.errorMessage?.let { mapVpnErrorCode(it, state.strings) }
+                    val showErrorBanner = telemetry.state == VpnConnectionState.FAILED &&
+                        errBanner != null &&
+                        !userWantsConnected
                     state.copy(
                         telemetry = telemetry,
-                        bannerMessage = if (telemetry.state == VpnConnectionState.FAILED && errBanner != null) {
-                            errBanner
-                        } else {
-                            state.bannerMessage
-                        },
-                        bannerIsError = if (telemetry.state == VpnConnectionState.FAILED && errBanner != null) {
-                            true
-                        } else {
-                            state.bannerIsError
-                        },
+                        bannerMessage = if (showErrorBanner) errBanner else state.bannerMessage,
+                        bannerIsError = if (showErrorBanner) true else state.bannerIsError,
                     )
                 }
             }
@@ -136,6 +173,7 @@ class AsamPingViewModel(application: Application) : AndroidViewModel(application
 
         if (_uiState.value.isAuthenticated) {
             refreshSubscriptionAndMaybeServers(fetchServers = true)
+            fetchMessages(markRead = false)
         }
     }
 
@@ -145,7 +183,9 @@ class AsamPingViewModel(application: Application) : AndroidViewModel(application
         refreshSpeedTestNetworkPath()
         if (_uiState.value.isAuthenticated) {
             refreshSubscription(silent = true)
+            fetchMessages(markRead = false)
             startPeriodicSyncLoop()
+            startMessageSyncLoop()
         }
         if (!_uiState.value.updateState.checked && !_uiState.value.updateState.checking) {
             checkForAppUpdate(openDialog = false)
@@ -156,6 +196,8 @@ class AsamPingViewModel(application: Application) : AndroidViewModel(application
         isForegroundVisible = false
         syncLoopJob?.cancel()
         syncLoopJob = null
+        messageLoopJob?.cancel()
+        messageLoopJob = null
     }
 
     private fun startPeriodicSyncLoop() {
@@ -175,16 +217,29 @@ class AsamPingViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    private fun startMessageSyncLoop() {
+        messageLoopJob?.cancel()
+        messageLoopJob = viewModelScope.launch {
+            while (isActive && isForegroundVisible) {
+                delay(30_000L)
+                if (_uiState.value.isAuthenticated && !_uiState.value.isRevoking) {
+                    fetchMessages(markRead = _uiState.value.showNoticeDialog)
+                }
+            }
+        }
+    }
+
     fun navigateTo(route: AppRoute) {
+        val target = if (route == AppRoute.SERVERS) AppRoute.HOME else route
         val current = _uiState.value.route
-        if (current == route) return
-        if (route == AppRoute.DIAGNOSTICS) {
+        if (current == target) return
+        if (target == AppRoute.DIAGNOSTICS) {
             refreshSpeedTestNetworkPath()
         }
         _uiState.update {
             it.copy(
                 previousRoute = current,
-                route = route,
+                route = target,
                 bannerMessage = null,
             )
         }
@@ -289,7 +344,9 @@ class AsamPingViewModel(application: Application) : AndroidViewModel(application
                         )
                     }
                     startPeriodicSyncLoop()
+                    startMessageSyncLoop()
                     refreshSubscriptionAndMaybeServers(fetchServers = true)
+                    fetchMessages(markRead = false)
                 }
                 is ApiResult.Unauthorized -> {
                     _uiState.update {
@@ -502,9 +559,9 @@ class AsamPingViewModel(application: Application) : AndroidViewModel(application
 
     /**
      * Initiates a real VPN start after permission has been granted in Activity.
-     * Never fakes a connected state if libv2ray.aar is missing or backend returns no configs.
+     * Automatically picks the best reachable config and silently fails over on drop.
      */
-    fun connectSelectedServer() {
+    fun connectSelectedServer(isFailover: Boolean = false) {
         val state = _uiState.value
         if (!state.isAuthenticated) {
             navigateTo(AppRoute.ACCESS_SELECTION)
@@ -512,15 +569,37 @@ class AsamPingViewModel(application: Application) : AndroidViewModel(application
         }
         val sub = state.subscription
         if (sub != null && !sub.active) {
+            userWantsConnected = false
+            failedServerIds.clear()
             showBanner(state.strings.errInactiveSub, true)
             return
         }
-        val chosen = state.selectedServer
+        if (!isFailover) {
+            failedServerIds.clear()
+        }
+        userWantsConnected = true
+
+        val chosen = state.servers
+            .filter { it.config.id !in failedServerIds }
+            .sortedWith(
+                compareBy<VpnServerItem>(
+                    { !it.probe.reachable },
+                    { it.probe.latencyMs ?: Int.MAX_VALUE },
+                ),
+            )
+            .firstOrNull()
+            ?: state.selectedServer
+
         if (chosen == null) {
-            showBanner(state.strings.errNoConfig, true)
-            fetchAndProbeServers()
+            if (!isFailover) {
+                showBanner(state.strings.errNoConfig, true)
+                fetchAndProbeServers()
+            }
             return
         }
+
+        tokenStore.saveSelectedServerId(chosen.config.id)
+        _uiState.update { it.copy(selectedServerId = chosen.config.id) }
 
         val app = getApplication<Application>()
         AsamPingVpnService.refreshEngineAvailability(app)
@@ -528,18 +607,22 @@ class AsamPingViewModel(application: Application) : AndroidViewModel(application
             action = AsamPingVpnService.ACTION_START
             putExtra(AsamPingVpnService.EXTRA_XRAY_JSON, chosen.config.xrayJson)
             putExtra(AsamPingVpnService.EXTRA_SERVER_ID, chosen.config.id)
-            putExtra(AsamPingVpnService.EXTRA_SERVER_LABEL, chosen.config.displayName)
+            putExtra(AsamPingVpnService.EXTRA_SERVER_LABEL, "AsamPing")
             putExtra(AsamPingVpnService.EXTRA_SERVER_ADDRESS, chosen.config.address)
         }
         ContextCompat.startForegroundService(app, intent)
     }
 
     fun onVpnPermissionDenied() {
+        userWantsConnected = false
+        failedServerIds.clear()
         AsamPingVpnService.reportVpnError("VPN_PERMISSION_DENIED")
         showBanner(_uiState.value.strings.errVpnPermissionDenied, isError = true)
     }
 
     fun stopVpn() {
+        userWantsConnected = false
+        failedServerIds.clear()
         val app = getApplication<Application>()
         val intent = Intent(app, AsamPingVpnService::class.java).apply {
             action = AsamPingVpnService.ACTION_STOP
@@ -566,14 +649,18 @@ class AsamPingViewModel(application: Application) : AndroidViewModel(application
     }
 
     private fun handleSessionInvalidated(showExpiredBanner: Boolean = true) {
+        userWantsConnected = false
+        failedServerIds.clear()
         if (isVpnActive()) stopVpn()
         syncLoopJob?.cancel()
+        messageLoopJob?.cancel()
         tokenStore.clearSession()
         _uiState.update {
             it.copy(
                 isAuthenticated = false,
                 subscription = null,
                 serverNotice = "",
+                serverMessages = emptyList(),
                 servers = emptyList(),
                 selectedServerId = null,
                 isSyncingSubscription = false,
@@ -592,7 +679,7 @@ class AsamPingViewModel(application: Application) : AndroidViewModel(application
     fun showNoticeDialog(show: Boolean) {
         _uiState.update { it.copy(showNoticeDialog = show) }
         if (show) {
-            fetchMessages()
+            fetchMessages(markRead = true)
         }
     }
 
@@ -661,14 +748,23 @@ class AsamPingViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    fun fetchMessages() {
+    fun fetchMessages(markRead: Boolean = false) {
         val token = tokenStore.readAccessToken() ?: return
         viewModelScope.launch {
             when (val res = apiClient.fetchMessages(token)) {
                 is ApiResult.Success -> {
-                    _uiState.update { it.copy(serverMessages = res.data) }
-                    res.data.filter { !it.seen }.take(10).forEach { msg ->
-                        apiClient.markMessageRead(token, msg.id)
+                    val messages = res.data
+                    _uiState.update { it.copy(serverMessages = messages) }
+                    if (markRead) {
+                        val unread = messages.filter { !it.seen }.take(15)
+                        if (unread.isNotEmpty()) {
+                            unread.forEach { msg ->
+                                apiClient.markMessageRead(token, msg.id)
+                            }
+                            _uiState.update { state ->
+                                state.copy(serverMessages = state.serverMessages.map { it.copy(seen = true) })
+                            }
+                        }
                     }
                 }
                 else -> Unit

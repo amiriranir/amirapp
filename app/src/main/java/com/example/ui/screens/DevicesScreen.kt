@@ -51,6 +51,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.data.AsamPingApiClient
+import com.example.data.PersianDate
 import com.example.ui.MainUiState
 import com.example.ui.components.AmbientEnergyWaves
 import com.example.ui.components.GlassCard
@@ -299,8 +300,12 @@ fun DevicesScreen(
                                                 )
                                             }
                                         }
+                                        val lastSeenFormatted = dev.lastSeen?.takeIf { it.isNotBlank() }?.let {
+                                            val jalali = PersianDate.formatDateTime(it)
+                                            if (strings.isRtl) "آخرین فعالیت: $jalali" else "Last active: $jalali"
+                                        }
                                         Text(
-                                            text = listOfNotNull(dev.platform, dev.lastSeen).joinToString(" • "),
+                                            text = listOfNotNull(dev.platform, lastSeenFormatted).joinToString(" • "),
                                             style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFamily),
                                             color = AsamTextSecondary,
                                         )

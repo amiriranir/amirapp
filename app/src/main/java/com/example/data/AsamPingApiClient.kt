@@ -333,7 +333,7 @@ class AsamPingApiClient {
                 val safeUrl = if (rawUrl.startsWith("https://")) rawUrl else AsamPingEndpoints.DOWNLOAD_PAGE_URL
                 ApiResult.Success(
                     AppUpdateInfo(
-                        name = obj.optString("name", "AsamPing Pro").ifBlank { "AsamPing Pro" },
+                        name = obj.optString("name", "AsamPing").ifBlank { "AsamPing" },
                         version = obj.optString("version", com.example.BuildConfig.VERSION_NAME),
                         versionCode = obj.optInt("version_code", com.example.BuildConfig.VERSION_CODE),
                         buildDate = obj.optString("build_date", ""),
