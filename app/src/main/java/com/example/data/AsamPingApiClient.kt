@@ -325,6 +325,34 @@ class AsamPingApiClient {
         }
     }
 
+    suspend fun checkAppUpdate(): ApiResult<AppUpdateInfo> {
+        return when (val res = postJson("version", JSONObject(), token = null)) {
+            is ApiResult.Success -> {
+                val obj = res.data.optJSONObject("app") ?: return ApiResult.InvalidResponse("missing_app")
+                val rawUrl = obj.optString("download_url", "").trim()
+                val safeUrl = if (rawUrl.startsWith("https://")) rawUrl else AsamPingEndpoints.DOWNLOAD_PAGE_URL
+                ApiResult.Success(
+                    AppUpdateInfo(
+                        name = obj.optString("name", "AsamPing Pro").ifBlank { "AsamPing Pro" },
+                        version = obj.optString("version", com.example.BuildConfig.VERSION_NAME),
+                        versionCode = obj.optInt("version_code", com.example.BuildConfig.VERSION_CODE),
+                        buildDate = obj.optString("build_date", ""),
+                        notes = obj.optString("notes", ""),
+                        downloadUrl = safeUrl,
+                        minSupportedCode = obj.optInt("min_supported_code", 1),
+                        sha256 = obj.optString("sha256", "").trim().takeIf { it.length == 64 },
+                        sizeBytes = obj.optLong("size_bytes", 0L).coerceAtLeast(0L),
+                    ),
+                )
+            }
+            is ApiResult.Unauthorized -> res
+            is ApiResult.IncompatibleConfig -> res
+            is ApiResult.ServerError -> res
+            is ApiResult.NetworkError -> res
+            is ApiResult.InvalidResponse -> res
+        }
+    }
+
     private suspend fun postJson(
         action: String,
         payload: JSONObject,
@@ -352,8 +380,16 @@ class AsamPingApiClient {
                     ?: return@withContext ApiResult.InvalidResponse("response_too_large")
 
                 val errCode = runCatching {
-                    JSONObject(rawBody).optString("error").ifBlank {
-                        JSONObject(rawBody).optString("message").ifBlank { null }
+                    val obj = JSONObject(rawBody)
+                    val base = obj.optString("error").ifBlank {
+                        obj.optString("message").ifBlank { null }
+                    }
+                    if (base == "capacity_full") {
+                        val cap = obj.optInt("capacity", 0)
+                        val active = obj.optInt("active_count", cap)
+                        if (cap > 0) "capacity_full:$active:$cap" else base
+                    } else {
+                        base
                     }
                 }.getOrNull()
 

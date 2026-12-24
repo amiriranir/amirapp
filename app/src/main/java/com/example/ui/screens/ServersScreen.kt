@@ -22,7 +22,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Wifi
@@ -31,8 +30,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -75,7 +72,6 @@ fun ServersScreen(
     onBack: () -> Unit,
     onTabChange: (ServerTab) -> Unit,
     onRefresh: () -> Unit,
-    onAutoSelectToggle: (Boolean) -> Unit,
     onSelectServer: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -249,59 +245,6 @@ fun ServersScreen(
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    // Auto Best Server card
-                    item {
-                        GlassCard(
-                            borderColor = if (state.autoSelectServer) AsamPurpleNeon.copy(alpha = 0.6f) else AsamBorderSubtle,
-                            cornerRadius = 18.dp,
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(38.dp)
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .background(AsamPurpleDeep.copy(alpha = 0.8f)),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.AutoAwesome,
-                                        contentDescription = null,
-                                        tint = AsamPurpleBright,
-                                        modifier = Modifier.size(20.dp),
-                                    )
-                                }
-                                Spacer(modifier = Modifier.width(12.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = strings.autoBestServer,
-                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                                        color = AsamTextPrimary,
-                                    )
-                                    Text(
-                                        text = strings.autoBestServerDesc,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = AsamTextSecondary,
-                                    )
-                                }
-                                Switch(
-                                    checked = state.autoSelectServer,
-                                    onCheckedChange = onAutoSelectToggle,
-                                    modifier = Modifier.testTag("servers_auto_switch"),
-                                    colors = SwitchDefaults.colors(
-                                        checkedThumbColor = AsamTextPrimary,
-                                        checkedTrackColor = AsamPurpleNeon,
-                                        uncheckedTrackColor = AsamPurpleDeep.copy(alpha = 0.6f),
-                                    ),
-                                )
-                            }
-                        }
-                    }
-
                     if (state.isLoadingServers && state.servers.isEmpty()) {
                         item {
                             GlassCard(cornerRadius = 18.dp) {

@@ -5,11 +5,13 @@ import android.content.Intent
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.BuildConfig
 import com.example.data.ActivationCodeValidator
 import com.example.data.ApiResult
 import com.example.data.AppLanguage
 import com.example.data.AppRoute
 import com.example.data.AppStrings
+import com.example.data.AppUpdateState
 import com.example.data.AsamPingApiClient
 import com.example.data.AuthorizedDeviceItem
 import com.example.data.ConnectionTelemetry
@@ -27,6 +29,9 @@ import com.example.data.UserAccountInfo
 import com.example.data.VpnConnectionState
 import com.example.data.VpnServerItem
 import com.example.diagnostics.NetworkSpeedTestEngine
+import com.example.update.AppUpdateInstaller
+import com.example.update.DownloadUpdateResult
+import com.example.update.InstallLaunchResult
 import com.example.vpn.AsamPingVpnService
 import com.example.vpn.ServerLatencyProber
 import com.example.vpn.VpnConfigParser
@@ -71,6 +76,8 @@ data class MainUiState(
     val serverMessages: List<ServerMessageItem> = emptyList(),
     val telemetry: ConnectionTelemetry = ConnectionTelemetry(),
     val speedTest: SpeedTestUiState = SpeedTestUiState(),
+    val updateState: AppUpdateState = AppUpdateState(),
+    val showUpdateDialog: Boolean = false,
 ) {
     val strings: AppStrings get() = Localization.forLanguage(language)
     val selectedServer: VpnServerItem?
@@ -82,15 +89,17 @@ class AsamPingViewModel(application: Application) : AndroidViewModel(application
     private val apiClient = AsamPingApiClient()
     private val prober = ServerLatencyProber()
     private val speedTestEngine = NetworkSpeedTestEngine(application)
+    private val updateInstaller = AppUpdateInstaller(application)
 
     private var syncLoopJob: Job? = null
     private var speedTestJob: Job? = null
+    private var updateDownloadJob: Job? = null
     private var isForegroundVisible = false
 
     private val _uiState = MutableStateFlow(
         MainUiState(
             language = tokenStore.readLanguage(),
-            autoSelectServer = tokenStore.readAutoSelectServer(),
+            autoSelectServer = true,
             selectedServerId = tokenStore.readSelectedServerId(),
             isAuthenticated = tokenStore.readAccessToken() != null,
             speedTest = SpeedTestUiState(
@@ -137,6 +146,9 @@ class AsamPingViewModel(application: Application) : AndroidViewModel(application
         if (_uiState.value.isAuthenticated) {
             refreshSubscription(silent = true)
             startPeriodicSyncLoop()
+        }
+        if (!_uiState.value.updateState.checked && !_uiState.value.updateState.checking) {
+            checkForAppUpdate(openDialog = false)
         }
     }
 
@@ -216,21 +228,11 @@ class AsamPingViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    fun setAutoSelectServer(enabled: Boolean) {
-        tokenStore.saveAutoSelectServer(enabled)
-        _uiState.update { it.copy(autoSelectServer = enabled) }
-        if (enabled) {
-            pickBestReachableServer()
-        }
-    }
-
     fun selectServer(serverId: String) {
         tokenStore.saveSelectedServerId(serverId)
-        tokenStore.saveAutoSelectServer(false)
         _uiState.update {
             it.copy(
                 selectedServerId = serverId,
-                autoSelectServer = false,
             )
         }
     }
@@ -445,9 +447,7 @@ class AsamPingViewModel(application: Application) : AndroidViewModel(application
                     }
 
                     _uiState.update { it.copy(isLoadingServers = false) }
-                    if (_uiState.value.autoSelectServer) {
-                        pickBestReachableServer()
-                    }
+                    pickBestReachableServer()
                 }
                 is ApiResult.Unauthorized -> {
                     _uiState.update { it.copy(isLoadingServers = false) }
@@ -691,13 +691,25 @@ class AsamPingViewModel(application: Application) : AndroidViewModel(application
 
     private fun mapExchangeError(code: String?, strings: AppStrings): String {
         val fa = strings.isRtl
+        if (code != null && code.startsWith("capacity_full:")) {
+            val parts = code.split(":")
+            val active = parts.getOrNull(1)?.toIntOrNull()
+            val cap = parts.getOrNull(2)?.toIntOrNull()
+            if (active != null && cap != null && cap > 0) {
+                return if (fa) {
+                    "ظرفیت این اشتراک تکمیل است ($active کاربر فعال از $cap کاربر مجاز). یکی از دستگاه‌های قبلی را حذف کنید و دوباره کد بزنید."
+                } else {
+                    "Subscription limit reached ($active of $cap active users). Remove an old device first and try again."
+                }
+            }
+        }
         return when (code) {
             "invalid_code" -> strings.activationInvalidCode
-            "code_not_found" -> if (fa) "این کد فعال‌سازی در سرور یافت نشد. دوباره از mobile.php کد بسازید." else "Activation code not found on server."
+            "code_not_found" -> if (fa) "این کد فعال‌سازی در سرور یافت نشد. دوباره از سایت کد بسازید." else "Activation code not found on server."
             "code_already_used" -> if (fa) "این کد قبلاً استفاده شده است. یک کد جدید از سایت بسازید." else "Activation code was already used."
             "code_expired", "code_expired_or_used" -> if (fa) "کد منقضی یا استفاده‌شده است. لطفاً از سایت کد جدید صادر کنید." else "Activation code expired or already used."
-            "capacity_full" -> if (fa) "ظرفیت دستگاه‌های مجاز این اشتراک پر شده است." else "Device capacity for this subscription is full."
-            "schema_upgrade_required" -> if (fa) "لطفاً فایل upgrade_mobile_fix.sql را روی دیتابیس سایت اجرا کنید." else "Database schema upgrade required on server."
+            "capacity_full" -> if (fa) "ظرفیت دستگاه‌های مجاز این اشتراک تکمیل است. ابتدا یکی از دستگاه‌های قبلی را حذف کنید." else "Device capacity for this subscription is full. Remove an old device first."
+            "schema_upgrade_required" -> if (fa) "نیاز به به‌روزرسانی دیتابیس سایت است (upgrade_mobile_fix.sql)." else "Database schema upgrade required on server."
             "disabled" -> if (fa) "فعال‌سازی اپلیکیشن از پنل مدیریت غیرفعال است." else "App activation is disabled by administrator."
             "account_disabled" -> if (fa) "حساب کاربری شما غیرفعال شده است." else "Your account is disabled."
             "rate_limited" -> if (fa) "تعداد تلاش زیاد بود؛ چند دقیقه دیگر امتحان کنید." else "Too many attempts. Please wait a few minutes."
@@ -707,6 +719,185 @@ class AsamPingViewModel(application: Application) : AndroidViewModel(application
 
     fun showAboutDialog(show: Boolean) {
         _uiState.update { it.copy(showAboutDialog = show) }
+    }
+
+    fun dismissUpdateDialog() {
+        _uiState.update { it.copy(showUpdateDialog = false) }
+    }
+
+    fun startAppUpdateDownload() {
+        val info = _uiState.value.updateState.info ?: return
+        if (_uiState.value.updateState.downloading) return
+        updateDownloadJob?.cancel()
+        _uiState.update {
+            it.copy(
+                updateState = it.updateState.copy(
+                    downloading = true,
+                    downloadedBytes = 0L,
+                    totalBytes = info.sizeBytes,
+                    downloadedApkPath = null,
+                    needsInstallPermission = false,
+                    error = null,
+                ),
+            )
+        }
+        updateDownloadJob = viewModelScope.launch {
+            try {
+                when (val res = updateInstaller.downloadApk(
+                    url = info.downloadUrl,
+                    expectedSha256 = info.sha256,
+                ) { downloaded, total ->
+                    _uiState.update { state ->
+                        state.copy(
+                            updateState = state.updateState.copy(
+                                downloadedBytes = downloaded,
+                                totalBytes = if (total > 0L) total else state.updateState.totalBytes,
+                            ),
+                        )
+                    }
+                }) {
+                    is DownloadUpdateResult.Ready -> {
+                        val path = res.apkFile.absolutePath
+                        _uiState.update {
+                            it.copy(
+                                updateState = it.updateState.copy(
+                                    downloading = false,
+                                    downloadedApkPath = path,
+                                    error = null,
+                                ),
+                            )
+                        }
+                        installDownloadedUpdate()
+                    }
+                    is DownloadUpdateResult.Failed -> {
+                        val errText = when (res.reason) {
+                            "checksum_mismatch", "invalid_apk" -> _uiState.value.strings.updateChecksumError
+                            else -> _uiState.value.strings.errNetwork
+                        }
+                        _uiState.update {
+                            it.copy(
+                                updateState = it.updateState.copy(
+                                    downloading = false,
+                                    error = errText,
+                                ),
+                            )
+                        }
+                    }
+                }
+            } catch (_: CancellationException) {
+                _uiState.update {
+                    it.copy(
+                        updateState = it.updateState.copy(
+                            downloading = false,
+                            downloadedBytes = 0L,
+                        ),
+                    )
+                }
+            }
+        }
+    }
+
+    fun cancelAppUpdateDownload() {
+        updateDownloadJob?.cancel()
+        updateDownloadJob = null
+        _uiState.update {
+            it.copy(
+                updateState = it.updateState.copy(
+                    downloading = false,
+                    downloadedBytes = 0L,
+                ),
+            )
+        }
+    }
+
+    fun installDownloadedUpdate() {
+        val path = _uiState.value.updateState.downloadedApkPath ?: return
+        val file = java.io.File(path)
+        when (updateInstaller.launchInstaller(file)) {
+            is InstallLaunchResult.Launched -> {
+                _uiState.update {
+                    it.copy(updateState = it.updateState.copy(needsInstallPermission = false, error = null))
+                }
+            }
+            is InstallLaunchResult.NeedsPermission -> {
+                _uiState.update {
+                    it.copy(updateState = it.updateState.copy(needsInstallPermission = true))
+                }
+            }
+            is InstallLaunchResult.Failed -> {
+                _uiState.update {
+                    it.copy(
+                        updateState = it.updateState.copy(
+                            error = _uiState.value.strings.updateChecksumError,
+                        ),
+                    )
+                }
+            }
+        }
+    }
+
+    fun checkForAppUpdate(openDialog: Boolean = true) {
+        if (_uiState.value.updateState.checking) {
+            if (openDialog) {
+                _uiState.update { it.copy(showUpdateDialog = true) }
+            }
+            return
+        }
+        _uiState.update {
+            it.copy(
+                showUpdateDialog = if (openDialog) true else it.showUpdateDialog,
+                updateState = it.updateState.copy(checking = true, error = null),
+            )
+        }
+        viewModelScope.launch {
+            when (val res = apiClient.checkAppUpdate()) {
+                is ApiResult.Success -> {
+                    val info = res.data
+                    val currentCode = BuildConfig.VERSION_CODE
+                    val available = info.versionCode > currentCode
+                    val forced = currentCode < info.minSupportedCode
+                    _uiState.update {
+                        it.copy(
+                            updateState = AppUpdateState(
+                                checking = false,
+                                checked = true,
+                                updateAvailable = available,
+                                forceUpdate = forced,
+                                info = info,
+                                error = null,
+                            ),
+                        )
+                    }
+                }
+                is ApiResult.NetworkError -> {
+                    val msg = when {
+                        res.isTlsError -> _uiState.value.strings.errTls
+                        res.isTimeout -> _uiState.value.strings.errTimeout
+                        else -> _uiState.value.strings.errNetwork
+                    }
+                    _uiState.update {
+                        it.copy(
+                            updateState = it.updateState.copy(
+                                checking = false,
+                                checked = true,
+                                error = msg,
+                            ),
+                        )
+                    }
+                }
+                else -> {
+                    _uiState.update {
+                        it.copy(
+                            updateState = it.updateState.copy(
+                                checking = false,
+                                checked = true,
+                                error = _uiState.value.strings.errServer,
+                            ),
+                        )
+                    }
+                }
+            }
+        }
     }
 
     fun dismissBanner() {

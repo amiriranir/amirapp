@@ -280,7 +280,8 @@ fun HomeScreen(
             ) {
                 SurfaceChip(
                     label = state.selectedServer?.config?.displayName
-                        ?: if (state.isAuthenticated) strings.navServers else strings.activationTitle,
+                        ?: if (state.isAuthenticated) strings.navServers
+                        else if (strings.isRtl) "ورود کد اشتراک" else "Enter code",
                     accent = if (connState == VpnConnectionState.CONNECTED) AsamConnected else AsamPurpleBright,
                     onClick = onSelectServerClick,
                     testTag = "home_server_chip",
@@ -502,11 +503,11 @@ fun HomeScreen(
                         Text(
                             text = when {
                                 connState == VpnConnectionState.CONNECTED ->
-                                    if (strings.isRtl) "اتصال رمزنگاری‌شده فعال است" else "Encrypted Tunnel Active"
+                                    if (strings.isRtl) "اتصال امن فعال است" else "Encrypted Tunnel Active"
                                 state.isAuthenticated ->
-                                    if (strings.isRtl) "آماده اتصال با هسته Xray" else "Ready with Xray Core"
+                                    if (strings.isRtl) "آماده اتصال" else "Ready to Connect"
                                 else ->
-                                    if (strings.isRtl) "برای اتصال، اشتراک خود را فعال کنید" else "Activate your plan to connect"
+                                    if (strings.isRtl) "ورود کد اشتراک" else "Enter Access Code"
                             },
                             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                             color = AsamTextPrimary,
@@ -514,8 +515,13 @@ fun HomeScreen(
                             overflow = TextOverflow.Ellipsis,
                         )
                         Text(
-                            text = state.selectedServer?.config?.displayName
-                                ?: if (strings.isRtl) "انتخاب سرور کم‌پینگ یا ورود کد فعال‌سازی" else "Tap to choose server or enter code",
+                            text = when {
+                                state.selectedServer != null -> state.selectedServer!!.config.displayName
+                                state.isAuthenticated ->
+                                    if (strings.isRtl) "متصل به سریع‌ترین سرور" else "Connected to fastest server"
+                                else ->
+                                    if (strings.isRtl) "برای شروع، کد دریافتی از سایت را وارد کنید" else "Enter your code from the website"
+                            },
                             style = MaterialTheme.typography.bodySmall,
                             color = AsamTextSecondary,
                             maxLines = 1,

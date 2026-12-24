@@ -12,8 +12,23 @@ INSERT INTO ap_features (feature, enabled) VALUES
   ('app_devices', 1),
   ('app_device_rename', 1),
   ('app_notice', 1),
-  ('device_remove', 1)
-ON DUPLICATE KEY UPDATE enabled = IF(feature = 'app_activation', 1, enabled);
+  ('device_remove', 1),
+  ('unlimited', 1)
+ON DUPLICATE KEY UPDATE enabled = IF(feature IN ('app_activation', 'device_remove'), 1, enabled);
+
+CREATE TABLE IF NOT EXISTS ap_unlimited_plans (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  seats INT NOT NULL,
+  months INT NOT NULL,
+  price BIGINT NOT NULL,
+  enabled TINYINT NOT NULL DEFAULT 0,
+  UNIQUE KEY uq_ap_ul_plan (seats, months)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS ap_unlimited (
+  service_code VARCHAR(100) PRIMARY KEY,
+  seats INT NOT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 -- 2) Remove the legacy UNIQUE constraint on ap_purchase_devices.service_id
 --    that blocked re-activation after revoking/expiring a device or using multi-seat plans.

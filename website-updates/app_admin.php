@@ -31,6 +31,91 @@ try {
             $st = db()->prepare('DELETE FROM ap_purchase_codes WHERE expires_at <= NOW() OR used_at IS NOT NULL');
             $st->execute();
             $msg = 'تعداد ' . (int)$st->rowCount() . ' کد منقضی‌شده یا مصرف‌شده پاک‌سازی شد.';
+        } elseif (isset($_POST['upload_release'])) {
+            $verName = trim((string)($_POST['rel_version'] ?? ''));
+            $verCode = (int)($_POST['rel_version_code'] ?? 0);
+            $minCode = (int)($_POST['rel_min_code'] ?? 1);
+            $notes = trim((string)($_POST['rel_notes'] ?? ''));
+
+            if (!preg_match('/^[0-9A-Za-z._-]{1,32}$/', $verName)) {
+                throw new RuntimeException('شماره نسخه معتبر نیست (مثال: 0.4).');
+            }
+            if ($verCode < 1 || $verCode > 999999) {
+                throw new RuntimeException('کد نسخه (version_code) باید عددی بزرگ‌تر از صفر باشد.');
+            }
+            if ($minCode < 1 || $minCode > $verCode) {
+                $minCode = 1;
+            }
+            if (mb_strlen($notes) > 600) {
+                $notes = mb_substr($notes, 0, 600);
+            }
+
+            $apkPath = __DIR__ . '/Asamping.apk';
+            $sha256 = '';
+            $sizeBytes = 0;
+
+            if (isset($_FILES['apk_file']) && (int)($_FILES['apk_file']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE) {
+                $f = $_FILES['apk_file'];
+                if ((int)$f['error'] !== UPLOAD_ERR_OK) {
+                    throw new RuntimeException('آپلود فایل APK ناموفق بود (محدودیت حجم PHP هاست را بررسی کنید).');
+                }
+                $origName = (string)($f['name'] ?? '');
+                if (strtolower(pathinfo($origName, PATHINFO_EXTENSION)) !== 'apk') {
+                    throw new RuntimeException('فقط فایل با پسوند .apk مجاز است.');
+                }
+                $tmpUpload = (string)$f['tmp_name'];
+                $fSize = (int)@filesize($tmpUpload);
+                if ($fSize < 100 * 1024 || $fSize > 180 * 1024 * 1024) {
+                    throw new RuntimeException('حجم فایل APK نامعتبر است.');
+                }
+                $fh = @fopen($tmpUpload, 'rb');
+                $magic = $fh ? @fread($fh, 4) : '';
+                if ($fh) {
+                    fclose($fh);
+                }
+                if (strlen((string)$magic) !== 4 || $magic[0] !== "\x50" || $magic[1] !== "\x4B") {
+                    throw new RuntimeException('فایل آپلودشده یک APK/ZIP معتبر نیست.');
+                }
+
+                $staging = __DIR__ . '/.Asamping.apk.tmp';
+                if (!@move_uploaded_file($tmpUpload, $staging)) {
+                    throw new RuntimeException('امکان ذخیره فایل روی هاست وجود ندارد (دسترسی پوشه را بررسی کنید).');
+                }
+                @chmod($staging, 0644);
+                if (!@rename($staging, $apkPath)) {
+                    @unlink($staging);
+                    throw new RuntimeException('جایگزینی فایل Asamping.apk انجام نشد.');
+                }
+                $sha256 = (string)hash_file('sha256', $apkPath);
+                $sizeBytes = (int)@filesize($apkPath);
+            } elseif (is_file($apkPath)) {
+                $sha256 = (string)hash_file('sha256', $apkPath);
+                $sizeBytes = (int)@filesize($apkPath);
+            }
+
+            $hostRaw = preg_replace('/[^a-zA-Z0-9.-]/', '', (string)($_SERVER['HTTP_HOST'] ?? 'asamping.ir'));
+            $dirRaw = rtrim(str_replace('\\', '/', dirname((string)($_SERVER['SCRIPT_NAME'] ?? '/asamping/app_admin.php'))), '/');
+            $downloadUrl = 'https://' . ($hostRaw !== '' ? $hostRaw : 'asamping.ir') . $dirRaw . '/Asamping.apk';
+
+            $payload = [
+                'name' => 'AsamPing Pro',
+                'version' => $verName,
+                'version_code' => $verCode,
+                'build_date' => gmdate('Y-m-d'),
+                'notes' => $notes,
+                'download_url' => $downloadUrl,
+                'min_supported_code' => $minCode,
+                'sha256' => $sha256,
+                'size_bytes' => $sizeBytes,
+            ];
+            $verPath = __DIR__ . '/version.json';
+            $verTmp = __DIR__ . '/.version.json.tmp';
+            if (@file_put_contents($verTmp, json_encode($payload, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), LOCK_EX) === false) {
+                throw new RuntimeException('ذخیره version.json ناموفق بود.');
+            }
+            @chmod($verTmp, 0644);
+            @rename($verTmp, $verPath);
+            $msg = 'نسخه ' . $verName . ' (کد ' . $verCode . ') با موفقیت ثبت شد و برای کاربران داخل اپ فعال است.';
         } else {
             $host = strtolower(trim((string)($_POST['host'] ?? '')));
             $key = trim((string)($_POST['key'] ?? ''));
@@ -55,6 +140,12 @@ try {
             $msg = 'تنظیمات اپلیکیشن با موفقیت ذخیره شد.';
         }
     }
+} catch (RuntimeException $re) {
+    if (isset($pdo) && $pdo->inTransaction()) {
+        $pdo->rollBack();
+    }
+    $msgType = 'err';
+    $msg = $re->getMessage();
 } catch (Throwable $e) {
     if (isset($pdo) && $pdo->inTransaction()) {
         $pdo->rollBack();
@@ -62,6 +153,13 @@ try {
     $msgType = 'err';
     $msg = 'عملیات انجام نشد. جدول‌ها، دامنه و مجوز کلید پنل را بررسی کنید.';
 }
+
+$verFile = __DIR__ . '/version.json';
+$currentRelease = is_file($verFile) ? (json_decode((string)@file_get_contents($verFile), true) ?: []) : [];
+$apkFile = __DIR__ . '/Asamping.apk';
+$apkExists = is_file($apkFile);
+$apkSizeMb = $apkExists ? round((float)@filesize($apkFile) / 1048576, 2) : 0.0;
+$apkUpdated = $apkExists ? gmdate('Y-m-d H:i', (int)@filemtime($apkFile)) : '—';
 
 $stats = [
     'active_devices' => 0,
@@ -162,10 +260,11 @@ try {
   h2{font-size:16px;margin:0 0 10px}
   p{color:var(--muted);font-size:13px;margin:0 0 12px}
   label{display:block;font-size:13px;color:var(--muted);margin-bottom:12px}
-  input[type=text],input[type=password],input[type=search]{
+  input[type=text],input[type=password],input[type=search],input[type=number],input[type=file],textarea{
     width:100%;margin-top:5px;padding:11px 13px;border-radius:12px;color:var(--text);
     background:#0c0820;border:1px solid rgba(147,51,234,.45);font-family:inherit;font-size:14px;
   }
+  .grid-3{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px}
   .row-actions{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
   button{
     padding:10px 16px;border:none;border-radius:12px;cursor:pointer;font-family:inherit;
@@ -212,6 +311,43 @@ try {
     <div class="kpi"><small>آنلاین ۲۴ ساعت اخیر</small><strong style="color:var(--cyan)"><?=(int)$stats['online_24h']?></strong></div>
     <div class="kpi"><small>کدهای فعال منتظر مصرف</small><strong style="color:var(--gold)"><?=(int)$stats['pending_codes']?></strong></div>
     <div class="kpi"><small>دستگاه‌های لغوشده</small><strong style="color:var(--muted)"><?=(int)$stats['revoked_devices']?></strong></div>
+  </section>
+
+  <section class="card" style="border-color:rgba(34,211,238,.55)">
+    <h2>آپلود و انتشار نسخه جدید اپلیکیشن (بروزرسانی داخل اپ)</h2>
+    <p>
+      نسخه فعلی ثبت‌شده: <b style="color:var(--cyan)" dir="ltr">v<?=e((string)($currentRelease['version'] ?? '0.3'))?> (<?=(int)($currentRelease['version_code'] ?? 3)?>)</b>
+      · فایل <b dir="ltr">Asamping.apk</b>:
+      <?php if ($apkExists): ?>
+        <b style="color:var(--ok)"><?=e((string)$apkSizeMb)?> MB</b> (آخرین آپلود: <bdi><?=e($apkUpdated)?></bdi>)
+      <?php else: ?>
+        <b style="color:var(--err)">هنوز آپلود نشده</b>
+      <?php endif ?>
+    </p>
+    <form method="post" enctype="multipart/form-data" autocomplete="off">
+      <input type="hidden" name="csrf" value="<?=e(webCsrf())?>">
+      <div class="grid-3">
+        <label>شماره نسخه (مثال: 0.4)
+          <input name="rel_version" type="text" dir="ltr" required value="<?=e((string)($currentRelease['version'] ?? '0.3'))?>">
+        </label>
+        <label>کد عددی نسخه (version_code)
+          <input name="rel_version_code" type="number" min="1" dir="ltr" required value="<?=(int)($currentRelease['version_code'] ?? 3)?>">
+        </label>
+        <label>حداقل نسخه مجاز (اجباری)
+          <input name="rel_min_code" type="number" min="1" dir="ltr" value="<?=(int)($currentRelease['min_supported_code'] ?? 1)?>">
+        </label>
+      </div>
+      <label>تغییرات نسخه جدید (در پنجره بروزرسانی اپ نمایش داده می‌شود)
+        <textarea name="rel_notes" rows="2" maxlength="600" placeholder="بهبود سرعت، رفع خطاها و..."><?=e((string)($currentRelease['notes'] ?? ''))?></textarea>
+      </label>
+      <label>فایل APK جدید (اختیاری اگر فقط متن/شماره نسخه را ویرایش می‌کنید)
+        <input name="apk_file" type="file" accept=".apk,application/vnd.android.package-archive">
+      </label>
+      <div class="row-actions">
+        <button type="submit" name="upload_release" value="1">آپلود و انتشار بروزرسانی</button>
+        <a href="app_download.php" style="color:var(--cyan);font-size:13px;text-decoration:none">مشاهده صفحه دانلود ↗</a>
+      </div>
+    </form>
   </section>
 
   <section class="card">

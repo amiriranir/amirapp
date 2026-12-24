@@ -21,7 +21,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
-import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Logout
@@ -29,11 +28,10 @@ import androidx.compose.material.icons.rounded.OpenInBrowser
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.SwapHoriz
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -66,11 +64,11 @@ import com.example.ui.theme.JetBrainsMonoFamily
 fun SettingsScreen(
     state: MainUiState,
     onBack: () -> Unit,
-    onAutoSelectToggle: (Boolean) -> Unit,
     onLanguageChange: (AppLanguage) -> Unit,
     onOpenDiagnostics: () -> Unit,
     onRefreshSub: () -> Unit,
     onOpenWebsite: () -> Unit,
+    onCheckUpdate: () -> Unit,
     onChangeSubscription: () -> Unit,
     onAboutClick: () -> Unit,
     onRevokeClick: () -> Unit,
@@ -158,40 +156,6 @@ fun SettingsScreen(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.AutoAwesome,
-                                contentDescription = null,
-                                tint = AsamPurpleBright,
-                                modifier = Modifier.size(22.dp),
-                            )
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = if (state.autoSelectServer) strings.settingsAutoSelect else strings.settingsManualSelect,
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    color = AsamTextPrimary,
-                                )
-                            }
-                            Switch(
-                                checked = state.autoSelectServer,
-                                onCheckedChange = onAutoSelectToggle,
-                                modifier = Modifier.testTag("settings_auto_server_switch"),
-                                colors = SwitchDefaults.colors(
-                                    checkedThumbColor = AsamTextPrimary,
-                                    checkedTrackColor = AsamPurpleNeon,
-                                    uncheckedTrackColor = AsamPurpleDeep.copy(alpha = 0.6f),
-                                ),
-                            )
-                        }
-
-                        HorizontalDivider(color = AsamDivider)
-
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
                                 .padding(vertical = 12.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -245,11 +209,27 @@ fun SettingsScreen(
                             )
                             HorizontalDivider(color = AsamDivider, modifier = Modifier.padding(horizontal = 16.dp))
                         }
+                        if (!state.isAuthenticated) {
+                            SettingsActionRow(
+                                icon = Icons.Rounded.SwapHoriz,
+                                title = strings.settingsChangeSub,
+                                onClick = onChangeSubscription,
+                                testTag = "settings_change_sub",
+                            )
+                            HorizontalDivider(color = AsamDivider, modifier = Modifier.padding(horizontal = 16.dp))
+                        }
                         SettingsActionRow(
-                            icon = Icons.Rounded.SwapHoriz,
-                            title = strings.settingsChangeSub,
-                            onClick = onChangeSubscription,
-                            testTag = "settings_change_sub",
+                            icon = Icons.Rounded.SystemUpdate,
+                            title = strings.settingsCheckUpdate,
+                            trailingText = if (state.updateState.updateAvailable) {
+                                strings.updateNewBadge
+                            } else {
+                                "v${BuildConfig.VERSION_NAME}"
+                            },
+                            iconTint = if (state.updateState.updateAvailable) AsamCyanFree else AsamPurpleBright,
+                            trailingColor = if (state.updateState.updateAvailable) AsamCyanFree else AsamTextSecondary,
+                            onClick = onCheckUpdate,
+                            testTag = "settings_check_update",
                         )
                         HorizontalDivider(color = AsamDivider, modifier = Modifier.padding(horizontal = 16.dp))
                         SettingsActionRow(
@@ -321,6 +301,7 @@ private fun SettingsActionRow(
     trailingText: String? = null,
     iconTint: Color = AsamPurpleBright,
     textColor: Color = AsamTextPrimary,
+    trailingColor: Color = AsamTextSecondary,
     onClick: () -> Unit,
     testTag: String,
 ) {
@@ -348,8 +329,11 @@ private fun SettingsActionRow(
         if (trailingText != null) {
             Text(
                 text = trailingText,
-                style = MaterialTheme.typography.labelMedium.copy(fontFamily = JetBrainsMonoFamily),
-                color = AsamTextSecondary,
+                style = MaterialTheme.typography.labelMedium.copy(
+                    fontFamily = JetBrainsMonoFamily,
+                    fontWeight = if (trailingColor == AsamCyanFree) FontWeight.Bold else FontWeight.Normal,
+                ),
+                color = trailingColor,
             )
         } else {
             Icon(

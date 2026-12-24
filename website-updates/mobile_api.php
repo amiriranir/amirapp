@@ -59,6 +59,15 @@ function mobileFormatVersionInfo(): array {
     if (!is_array($raw)) {
         $raw = [];
     }
+    $apkPath = __DIR__ . '/Asamping.apk';
+    $sizeBytes = (int)($raw['size_bytes'] ?? 0);
+    if ($sizeBytes <= 0 && is_file($apkPath)) {
+        $sizeBytes = (int)@filesize($apkPath);
+    }
+    $sha256 = strtolower(trim((string)($raw['sha256'] ?? '')));
+    if (strlen($sha256) !== 64) {
+        $sha256 = '';
+    }
     return [
         'name' => (string)($raw['name'] ?? 'AsamPing Pro'),
         'version' => (string)($raw['version'] ?? '0.3'),
@@ -67,6 +76,8 @@ function mobileFormatVersionInfo(): array {
         'notes' => (string)($raw['notes'] ?? ''),
         'download_url' => (string)($raw['download_url'] ?? 'https://asamping.ir/asamping/Asamping.apk'),
         'min_supported_code' => (int)($raw['min_supported_code'] ?? 1),
+        'sha256' => $sha256,
+        'size_bytes' => $sizeBytes,
     ];
 }
 
@@ -162,9 +173,15 @@ try {
             'WHERE service_id = ? AND revoked_at IS NULL AND expires_at > NOW()'
         );
         $count->execute([(int)$row['service_id']]);
-        if ((int)$count->fetchColumn() >= $capacity) {
+        $activeCount = (int)$count->fetchColumn();
+        if ($activeCount >= $capacity) {
             $pdo->rollBack();
-            mobileOut(['ok' => false, 'error' => 'capacity_full', 'capacity' => $capacity], 409);
+            mobileOut([
+                'ok' => false,
+                'error' => 'capacity_full',
+                'capacity' => $capacity,
+                'active_count' => $activeCount,
+            ], 409);
         }
 
         $token = rtrim(strtr(base64_encode(random_bytes(36)), '+/', '-_'), '=');

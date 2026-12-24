@@ -45,12 +45,15 @@ import androidx.compose.material.icons.rounded.Logout
 import androidx.compose.material.icons.rounded.OpenInBrowser
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.SwapHoriz
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.WorkspacePremium
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
@@ -256,17 +259,6 @@ class MainActivity : ComponentActivity() {
 
                                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                     DrawerMenuRow(
-                                        title = state.strings.settingsDiagnostics,
-                                        subtitle = if (state.strings.isRtl) "پینگ، جیتر، دانلود و آپلود" else "Ping, jitter & throughput",
-                                        icon = Icons.Rounded.Speed,
-                                        accent = AsamCyanFree,
-                                        selected = state.route == AppRoute.DIAGNOSTICS,
-                                        onClick = {
-                                            scope.launch { drawerState.close() }
-                                            viewModel.navigateTo(AppRoute.DIAGNOSTICS)
-                                        },
-                                    )
-                                    DrawerMenuRow(
                                         title = state.strings.navSubscription,
                                         subtitle = if (state.strings.isRtl) "حجم و تاریخ انقضا" else "Quota & expiry details",
                                         icon = Icons.Rounded.WorkspacePremium,
@@ -277,17 +269,19 @@ class MainActivity : ComponentActivity() {
                                             viewModel.navigateTo(AppRoute.SUBSCRIPTION)
                                         },
                                     )
-                                    DrawerMenuRow(
-                                        title = state.strings.settingsChangeSub,
-                                        subtitle = if (state.strings.isRtl) "ورود کد جدید یا تعویض" else "Enter code or switch",
-                                        icon = Icons.Rounded.SwapHoriz,
-                                        accent = AsamPurpleBright,
-                                        selected = false,
-                                        onClick = {
-                                            scope.launch { drawerState.close() }
-                                            viewModel.navigateTo(AppRoute.ACCESS_SELECTION)
-                                        },
-                                    )
+                                    if (!state.isAuthenticated) {
+                                        DrawerMenuRow(
+                                            title = state.strings.settingsChangeSub,
+                                            subtitle = if (state.strings.isRtl) "ورود کد جدید یا تعویض" else "Enter code or switch",
+                                            icon = Icons.Rounded.SwapHoriz,
+                                            accent = AsamPurpleBright,
+                                            selected = false,
+                                            onClick = {
+                                                scope.launch { drawerState.close() }
+                                                viewModel.navigateTo(AppRoute.ACCESS_SELECTION)
+                                            },
+                                        )
+                                    }
                                     DrawerMenuRow(
                                         title = state.strings.settingsWebsite,
                                         subtitle = "asamping.ir",
@@ -297,6 +291,32 @@ class MainActivity : ComponentActivity() {
                                         onClick = {
                                             scope.launch { drawerState.close() }
                                             openExternalHttps(this@MainActivity, AsamPingEndpoints.OFFICIAL_SITE_URL)
+                                        },
+                                    )
+                                    DrawerMenuRow(
+                                        title = state.strings.settingsDiagnostics,
+                                        subtitle = if (state.strings.isRtl) "تست سرعت و پینگ" else "Speed test & ping",
+                                        icon = Icons.Rounded.Speed,
+                                        accent = AsamCyanFree,
+                                        selected = state.route == AppRoute.DIAGNOSTICS,
+                                        onClick = {
+                                            scope.launch { drawerState.close() }
+                                            viewModel.navigateTo(AppRoute.DIAGNOSTICS)
+                                        },
+                                    )
+                                    DrawerMenuRow(
+                                        title = state.strings.settingsCheckUpdate,
+                                        subtitle = if (state.updateState.updateAvailable) {
+                                            "${state.strings.updateNewBadge} · v${state.updateState.info?.version.orEmpty()}"
+                                        } else {
+                                            "v${BuildConfig.VERSION_NAME}"
+                                        },
+                                        icon = Icons.Rounded.SystemUpdate,
+                                        accent = if (state.updateState.updateAvailable) AsamGold else AsamPurpleNeon,
+                                        selected = false,
+                                        onClick = {
+                                            scope.launch { drawerState.close() }
+                                            viewModel.checkForAppUpdate(openDialog = true)
                                         },
                                     )
                                     DrawerMenuRow(
@@ -410,7 +430,6 @@ class MainActivity : ComponentActivity() {
                                         onBack = { viewModel.navigateBack() },
                                         onTabChange = { viewModel.setServerTab(it) },
                                         onRefresh = { viewModel.fetchAndProbeServers() },
-                                        onAutoSelectToggle = { viewModel.setAutoSelectServer(it) },
                                         onSelectServer = { viewModel.selectServer(it) },
                                     )
                                     AppRoute.SUBSCRIPTION -> SubscriptionScreen(
@@ -435,13 +454,13 @@ class MainActivity : ComponentActivity() {
                                     AppRoute.SETTINGS -> SettingsScreen(
                                         state = state,
                                         onBack = { viewModel.navigateBack() },
-                                        onAutoSelectToggle = { viewModel.setAutoSelectServer(it) },
                                         onLanguageChange = { viewModel.toggleLanguage(it) },
                                         onOpenDiagnostics = { viewModel.navigateTo(AppRoute.DIAGNOSTICS) },
                                         onRefreshSub = { viewModel.refreshSubscription(silent = false) },
                                         onOpenWebsite = {
                                             openExternalHttps(this@MainActivity, AsamPingEndpoints.OFFICIAL_SITE_URL)
                                         },
+                                        onCheckUpdate = { viewModel.checkForAppUpdate(openDialog = true) },
                                         onChangeSubscription = { viewModel.navigateTo(AppRoute.ACCESS_SELECTION) },
                                         onAboutClick = { viewModel.showAboutDialog(true) },
                                         onRevokeClick = { viewModel.requestRevokeDialog(true) },
@@ -556,6 +575,212 @@ class MainActivity : ComponentActivity() {
                             confirmButton = {
                                 TextButton(onClick = { viewModel.showAboutDialog(false) }) {
                                     Text(state.strings.ok, color = AsamPurpleBright)
+                                }
+                            },
+                        )
+                    }
+
+                    // In-app Update dialog
+                    if (state.showUpdateDialog) {
+                        val upd = state.updateState
+                        val info = upd.info
+                        val progressMb = String.format(java.util.Locale.US, "%.1f", upd.downloadedBytes / 1_048_576.0)
+                        val totalMb = if (upd.totalBytes > 0L) String.format(java.util.Locale.US, "%.1f", upd.totalBytes / 1_048_576.0) else null
+                        val hasApkReady = upd.downloadedApkPath != null && java.io.File(upd.downloadedApkPath).exists()
+
+                        AlertDialog(
+                            onDismissRequest = {
+                                if (!upd.forceUpdate && !upd.downloading) viewModel.dismissUpdateDialog()
+                            },
+                            containerColor = AsamCardBg,
+                            titleContentColor = AsamTextPrimary,
+                            textContentColor = AsamTextSecondary,
+                            title = {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.SystemUpdate,
+                                        contentDescription = null,
+                                        tint = if (upd.updateAvailable) AsamCyanFree else AsamPurpleBright,
+                                    )
+                                    Text(state.strings.updateTitle, fontWeight = FontWeight.Bold)
+                                }
+                            },
+                            text = {
+                                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    when {
+                                        upd.checking -> {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                            ) {
+                                                CircularProgressIndicator(
+                                                    color = AsamCyanFree,
+                                                    strokeWidth = 2.5.dp,
+                                                    modifier = Modifier.size(22.dp),
+                                                )
+                                                Text(state.strings.updateChecking, color = AsamTextPrimary)
+                                            }
+                                        }
+                                        upd.downloading -> {
+                                            Text(
+                                                text = state.strings.updateDownloading,
+                                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                                color = AsamCyanFree,
+                                            )
+                                            if (upd.totalBytes > 0L) {
+                                                LinearProgressIndicator(
+                                                    progress = { upd.downloadFraction },
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .height(8.dp)
+                                                        .clip(RoundedCornerShape(50)),
+                                                    color = AsamCyanFree,
+                                                    trackColor = AsamPurpleDeep.copy(alpha = 0.65f),
+                                                )
+                                                Text(
+                                                    text = "$progressMb / $totalMb MB  (${(upd.downloadFraction * 100).toInt()}%)",
+                                                    style = MaterialTheme.typography.labelMedium.copy(
+                                                        fontFamily = JetBrainsMonoFamily,
+                                                        fontWeight = FontWeight.Bold,
+                                                    ),
+                                                    color = AsamTextPrimary,
+                                                )
+                                            } else {
+                                                LinearProgressIndicator(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .height(8.dp)
+                                                        .clip(RoundedCornerShape(50)),
+                                                    color = AsamCyanFree,
+                                                    trackColor = AsamPurpleDeep.copy(alpha = 0.65f),
+                                                )
+                                                Text(
+                                                    text = "$progressMb MB",
+                                                    style = MaterialTheme.typography.labelMedium.copy(fontFamily = JetBrainsMonoFamily),
+                                                    color = AsamTextPrimary,
+                                                )
+                                            }
+                                        }
+                                        upd.updateAvailable && info != null -> {
+                                            if (upd.forceUpdate) {
+                                                Text(
+                                                    text = state.strings.updateRequiredLabel,
+                                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                                    color = AsamError,
+                                                )
+                                            }
+                                            Text(
+                                                text = state.strings.updateAvailableTitle,
+                                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                                color = AsamConnected,
+                                            )
+                                            Text(
+                                                text = "v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})  →  v${info.version} (${info.versionCode})",
+                                                style = MaterialTheme.typography.labelMedium.copy(
+                                                    fontFamily = JetBrainsMonoFamily,
+                                                    fontWeight = FontWeight.Bold,
+                                                ),
+                                                color = AsamCyanFree,
+                                            )
+                                            if (info.sizeBytes > 0L) {
+                                                val sizeMb = String.format(java.util.Locale.US, "%.1f MB", info.sizeBytes / 1_048_576.0)
+                                                Text(
+                                                    text = listOfNotNull(
+                                                        info.buildDate.takeIf { it.isNotBlank() },
+                                                        sizeMb,
+                                                    ).joinToString("  •  "),
+                                                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFamily),
+                                                    color = AsamTextSecondary,
+                                                )
+                                            } else if (info.buildDate.isNotBlank()) {
+                                                Text(
+                                                    text = info.buildDate,
+                                                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFamily),
+                                                    color = AsamTextSecondary,
+                                                )
+                                            }
+                                            if (info.notes.isNotBlank()) {
+                                                HorizontalDivider(color = AsamDivider)
+                                                Text(
+                                                    text = info.notes,
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = AsamTextPrimary,
+                                                )
+                                            }
+                                            if (upd.needsInstallPermission) {
+                                                Text(
+                                                    text = state.strings.updatePermissionHint,
+                                                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                                                    color = AsamGold,
+                                                )
+                                            }
+                                            if (upd.error != null) {
+                                                Text(upd.error, style = MaterialTheme.typography.bodySmall, color = AsamError)
+                                                TextButton(
+                                                    onClick = { openExternalHttps(this@MainActivity, info.downloadUrl) },
+                                                ) {
+                                                    Text(state.strings.updateBrowserFallback, color = AsamPurpleBright)
+                                                }
+                                            }
+                                        }
+                                        upd.error != null -> {
+                                            Text(upd.error, color = AsamError)
+                                        }
+                                        else -> {
+                                            Text(state.strings.updateUpToDate, color = AsamConnected, fontWeight = FontWeight.SemiBold)
+                                            Text(
+                                                text = "${state.strings.settingsVersion}: v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
+                                                style = MaterialTheme.typography.labelMedium.copy(fontFamily = JetBrainsMonoFamily),
+                                                color = AsamTextSecondary,
+                                            )
+                                        }
+                                    }
+                                }
+                            },
+                            dismissButton = {
+                                when {
+                                    upd.downloading -> {
+                                        TextButton(onClick = { viewModel.cancelAppUpdateDownload() }) {
+                                            Text(state.strings.cancel, color = AsamError)
+                                        }
+                                    }
+                                    !upd.forceUpdate -> {
+                                        TextButton(onClick = { viewModel.dismissUpdateDialog() }) {
+                                            Text(state.strings.cancel, color = AsamTextSecondary)
+                                        }
+                                    }
+                                }
+                            },
+                            confirmButton = {
+                                when {
+                                    upd.checking || upd.downloading -> Unit
+                                    hasApkReady && upd.updateAvailable -> {
+                                        TextButton(
+                                            onClick = { viewModel.installDownloadedUpdate() },
+                                            modifier = Modifier.testTag("update_install_button"),
+                                        ) {
+                                            Text(state.strings.updateInstallButton, color = AsamConnected, fontWeight = FontWeight.Bold)
+                                        }
+                                    }
+                                    upd.updateAvailable && info != null -> {
+                                        TextButton(
+                                            onClick = { viewModel.startAppUpdateDownload() },
+                                            modifier = Modifier.testTag("update_download_button"),
+                                        ) {
+                                            Text(state.strings.updateDownloadButton, color = AsamCyanFree, fontWeight = FontWeight.Bold)
+                                        }
+                                    }
+                                    else -> {
+                                        TextButton(
+                                            onClick = { viewModel.checkForAppUpdate(openDialog = true) },
+                                            modifier = Modifier.testTag("update_retry_button"),
+                                        ) {
+                                            Text(state.strings.retry, color = AsamPurpleBright, fontWeight = FontWeight.Bold)
+                                        }
+                                    }
                                 }
                             },
                         )

@@ -265,6 +265,14 @@ fun DevicesScreen(
                                 )
                             }
                         } else {
+                            if (state.canRemoveDevices) {
+                                Text(
+                                    text = if (strings.isRtl) "با حذف هر دستگاه، ظرفیت برای ورود گوشی جدید آزاد می‌شود."
+                                    else "Removing a device frees its slot for a new phone.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = AsamTextSecondary,
+                                )
+                            }
                             state.devices.forEachIndexed { idx, dev ->
                                 if (idx > 0) HorizontalDivider(color = AsamDivider)
                                 Row(

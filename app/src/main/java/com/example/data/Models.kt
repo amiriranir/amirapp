@@ -237,6 +237,35 @@ data class ServerMessageItem(
     val seen: Boolean = false,
 )
 
+data class AppUpdateInfo(
+    val name: String,
+    val version: String,
+    val versionCode: Int,
+    val buildDate: String = "",
+    val notes: String = "",
+    val downloadUrl: String = AsamPingEndpoints.DOWNLOAD_PAGE_URL,
+    val minSupportedCode: Int = 1,
+    val sha256: String? = null,
+    val sizeBytes: Long = 0L,
+)
+
+data class AppUpdateState(
+    val checking: Boolean = false,
+    val checked: Boolean = false,
+    val updateAvailable: Boolean = false,
+    val forceUpdate: Boolean = false,
+    val info: AppUpdateInfo? = null,
+    val error: String? = null,
+    val downloading: Boolean = false,
+    val downloadedBytes: Long = 0L,
+    val totalBytes: Long = 0L,
+    val downloadedApkPath: String? = null,
+    val needsInstallPermission: Boolean = false,
+) {
+    val downloadFraction: Float
+        get() = if (totalBytes > 0L) (downloadedBytes.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f) else 0f
+}
+
 sealed interface DeviceManagementProvider {
     val supportsRemoteList: Boolean
     val supportsRemoteRevoke: Boolean
@@ -251,6 +280,7 @@ object AsamPingEndpoints {
     const val BASE_URL = "https://asamping.ir/asamping/"
     const val MOBILE_API_URL = "https://asamping.ir/asamping/mobile_api.php"
     const val ACTIVATION_PAGE_URL = "https://asamping.ir/asamping/mobile.php"
+    const val DOWNLOAD_PAGE_URL = "https://asamping.ir/asamping/app_download.php"
     const val OFFICIAL_SITE_URL = "https://asamping.ir"
     const val DELAY_CHECK_URL = "https://www.gstatic.com/generate_204"
     const val DELAY_FALLBACK_URL = "https://cp.cloudflare.com/generate_204"
