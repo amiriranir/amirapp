@@ -141,84 +141,86 @@ fun AccessSelectionScreen(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(20.dp))
+                if (!state.isAuthenticated) {
+                    Spacer(modifier = Modifier.height(20.dp))
 
-                // Free Subscription Card
-                GlassCard(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .shadow(
-                            elevation = 14.dp,
-                            shape = RoundedCornerShape(22.dp),
-                            ambientColor = AsamCyanFree.copy(alpha = 0.35f),
-                            spotColor = AsamCyanFree.copy(alpha = 0.45f),
-                        )
-                        .testTag("access_free_card"),
-                    borderColor = AsamBorderCyan,
-                    backgroundColor = Color.Transparent,
-                    cornerRadius = 22.dp,
-                    onClick = onSelectFree,
-                ) {
-                    Row(
+                    // Free Subscription Card (hidden once user activates a Premium code)
+                    GlassCard(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(
-                                Brush.linearGradient(
-                                    colors = listOf(
-                                        AsamBlueDark.copy(alpha = 0.94f),
-                                        AsamCyanDeep.copy(alpha = 0.62f),
-                                    ),
-                                ),
+                            .shadow(
+                                elevation = 14.dp,
+                                shape = RoundedCornerShape(22.dp),
+                                ambientColor = AsamCyanFree.copy(alpha = 0.35f),
+                                spotColor = AsamCyanFree.copy(alpha = 0.45f),
                             )
-                            .padding(horizontal = 20.dp, vertical = 26.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                            .testTag("access_free_card"),
+                        borderColor = AsamBorderCyan,
+                        backgroundColor = Color.Transparent,
+                        cornerRadius = 22.dp,
+                        onClick = onSelectFree,
                     ) {
-                        Box(
+                        Row(
                             modifier = Modifier
-                                .size(54.dp)
-                                .clip(RoundedCornerShape(16.dp))
-                                .background(AsamCyanFree.copy(alpha = 0.14f)),
-                            contentAlignment = Alignment.Center,
+                                .fillMaxWidth()
+                                .background(
+                                    Brush.linearGradient(
+                                        colors = listOf(
+                                            AsamBlueDark.copy(alpha = 0.94f),
+                                            AsamCyanDeep.copy(alpha = 0.62f),
+                                        ),
+                                    ),
+                                )
+                                .padding(horizontal = 20.dp, vertical = 26.dp),
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(54.dp)
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .background(AsamCyanFree.copy(alpha = 0.14f)),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Wifi,
+                                    contentDescription = null,
+                                    tint = AsamCyanFree,
+                                    modifier = Modifier.size(34.dp),
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(14.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = strings.freeTitle,
+                                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                                    color = AsamTextPrimary,
+                                )
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    text = strings.freeDesc,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = AsamTextSecondary,
+                                )
+                            }
                             Icon(
-                                imageVector = Icons.Rounded.Wifi,
+                                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
                                 contentDescription = null,
                                 tint = AsamCyanFree,
-                                modifier = Modifier.size(34.dp),
+                                modifier = Modifier.size(28.dp),
                             )
                         }
-                        Spacer(modifier = Modifier.width(14.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = strings.freeTitle,
-                                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                                color = AsamTextPrimary,
-                            )
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = strings.freeDesc,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = AsamTextSecondary,
-                            )
-                        }
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                            contentDescription = null,
-                            tint = AsamCyanFree,
-                            modifier = Modifier.size(28.dp),
-                        )
                     }
+
+                    Spacer(modifier = Modifier.height(46.dp))
+
+                    Text(
+                        text = strings.accessFooter,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = AsamTextSecondary,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                    )
                 }
-
-                Spacer(modifier = Modifier.height(46.dp))
-
-                Text(
-                    text = strings.accessFooter,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = AsamTextSecondary,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.padding(horizontal = 16.dp),
-                )
 
                 Spacer(modifier = Modifier.height(24.dp))
             }

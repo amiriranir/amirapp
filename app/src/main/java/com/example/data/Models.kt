@@ -150,8 +150,8 @@ enum class SpeedTestPhase {
 }
 
 enum class SpeedTestProfile(val downloadBytes: Long, val uploadBytes: Int, val labelFa: String, val labelEn: String) {
-    DATA_SAVER(2_000_000L, 512 * 1024, "کم‌مصرف (۲MB)", "Saver (2MB)"),
-    STANDARD(8_000_000L, 2 * 1024 * 1024, "استاندارد (۸MB)", "Standard (8MB)"),
+    DATA_SAVER(2_000_000L, 512 * 1024, "کم‌مصرف · \u200E2 MB", "Saver · 2 MB"),
+    STANDARD(8_000_000L, 2 * 1024 * 1024, "استاندارد · \u200E8 MB", "Standard · 8 MB"),
 }
 
 enum class NetworkPathType {

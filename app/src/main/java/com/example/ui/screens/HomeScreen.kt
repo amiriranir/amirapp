@@ -31,6 +31,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.DataUsage
@@ -38,12 +39,14 @@ import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -58,10 +61,12 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
@@ -205,9 +210,10 @@ fun HomeScreen(
                     AsamPingLogo(size = 44.dp)
                     Text(
                         text = strings.brandName,
-                        style = MaterialTheme.typography.titleMedium.copy(
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 0.6.sp,
+                        style = MaterialTheme.typography.titleLarge.copy(
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 20.sp,
+                            letterSpacing = 0.5.sp,
                         ),
                         color = AsamTextPrimary,
                     )
@@ -238,7 +244,7 @@ fun HomeScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.height(26.dp))
+            Spacer(modifier = Modifier.height(22.dp))
 
             // Large circular animated neon power button
             VpnPowerButton(
@@ -254,7 +260,8 @@ fun HomeScreen(
             Text(
                 text = statusText,
                 style = MaterialTheme.typography.titleMedium.copy(
-                    fontWeight = FontWeight.Bold,
+                    fontWeight = FontWeight.ExtraBold,
+                    fontSize = 18.5.sp,
                     color = when (connState) {
                         VpnConnectionState.CONNECTED -> AsamConnected
                         VpnConnectionState.FAILED -> AsamError
@@ -264,7 +271,7 @@ fun HomeScreen(
                 modifier = Modifier.testTag("vpn_status_text"),
             )
 
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(12.dp))
 
             // Selected server pill + quick speed test chip
             Row(
@@ -342,98 +349,185 @@ fun HomeScreen(
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            // Two-column Time & Remaining Traffic cards
+            // Two-column Time & Remaining Traffic cards (tight, balanced alignment)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 GlassCard(
                     modifier = Modifier.weight(1f),
-                    borderColor = AsamBorderSubtle,
+                    borderColor = AsamBorderSubtle.copy(alpha = 0.65f),
                     cornerRadius = 18.dp,
                 ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 14.dp),
+                            .padding(horizontal = 12.dp, vertical = 14.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        Column {
-                            Text(
-                                text = strings.metricTime,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = AsamTextSecondary,
-                            )
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Text(
-                                text = durationOrDaysLabel,
-                                style = MaterialTheme.typography.titleMedium.copy(
-                                    fontFamily = if (connState == VpnConnectionState.CONNECTED) JetBrainsMonoFamily else MaterialTheme.typography.titleMedium.fontFamily,
-                                    fontWeight = FontWeight.Bold,
-                                ),
-                                color = AsamTextPrimary,
-                                maxLines = 1,
-                            )
-                        }
                         Box(
                             modifier = Modifier
-                                .size(36.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(AsamPurpleDeep.copy(alpha = 0.65f)),
+                                .size(40.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(AsamPurpleDeep.copy(alpha = 0.72f))
+                                .border(0.8.dp, AsamPurpleBright.copy(alpha = 0.35f), RoundedCornerShape(12.dp)),
                             contentAlignment = Alignment.Center,
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Schedule,
                                 contentDescription = null,
                                 tint = AsamPurpleBright,
-                                modifier = Modifier.size(20.dp),
+                                modifier = Modifier.size(21.dp),
                             )
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = strings.metricTime,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = AsamTextSecondary,
+                                maxLines = 1,
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            CompositionLocalProvider(
+                                LocalLayoutDirection provides if (connState == VpnConnectionState.CONNECTED) LayoutDirection.Ltr else LocalLayoutDirection.current,
+                            ) {
+                                Text(
+                                    text = durationOrDaysLabel,
+                                    style = MaterialTheme.typography.titleMedium.copy(
+                                        fontFamily = if (connState == VpnConnectionState.CONNECTED) JetBrainsMonoFamily else MaterialTheme.typography.titleMedium.fontFamily,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        fontSize = 15.5.sp,
+                                    ),
+                                    color = AsamTextPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
                         }
                     }
                 }
 
                 GlassCard(
                     modifier = Modifier.weight(1f),
-                    borderColor = AsamBorderSubtle,
+                    borderColor = AsamBorderSubtle.copy(alpha = 0.65f),
                     cornerRadius = 18.dp,
                 ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 14.dp),
+                            .padding(horizontal = 12.dp, vertical = 14.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        Column {
-                            Text(
-                                text = strings.metricTraffic,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = AsamTextSecondary,
-                            )
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Text(
-                                text = remainingTrafficLabel,
-                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                color = AsamTextPrimary,
-                                maxLines = 1,
-                            )
-                        }
                         Box(
                             modifier = Modifier
-                                .size(36.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(AsamPurpleDeep.copy(alpha = 0.65f)),
+                                .size(40.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(AsamPurpleDeep.copy(alpha = 0.72f))
+                                .border(0.8.dp, AsamCyanFree.copy(alpha = 0.35f), RoundedCornerShape(12.dp)),
                             contentAlignment = Alignment.Center,
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.DataUsage,
                                 contentDescription = null,
                                 tint = AsamCyanFree,
-                                modifier = Modifier.size(20.dp),
+                                modifier = Modifier.size(21.dp),
                             )
                         }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = strings.metricTraffic,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = AsamTextSecondary,
+                                maxLines = 1,
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                                Text(
+                                    text = remainingTrafficLabel,
+                                    style = MaterialTheme.typography.titleMedium.copy(
+                                        fontWeight = FontWeight.ExtraBold,
+                                        fontSize = 15.5.sp,
+                                    ),
+                                    color = AsamTextPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
                     }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            // Sleek status / quick action strip to balance the lower hero area
+            GlassCard(
+                modifier = Modifier.fillMaxWidth(),
+                borderColor = if (connState == VpnConnectionState.CONNECTED) {
+                    AsamConnected.copy(alpha = 0.42f)
+                } else {
+                    AsamPurplePrimary.copy(alpha = 0.38f)
+                },
+                backgroundColor = AsamCardBg.copy(alpha = 0.76f),
+                cornerRadius = 18.dp,
+                onClick = onSelectServerClick,
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(
+                                if (connState == VpnConnectionState.CONNECTED) AsamConnected.copy(alpha = 0.16f)
+                                else AsamPurpleNeon.copy(alpha = 0.16f),
+                            ),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Shield,
+                            contentDescription = null,
+                            tint = if (connState == VpnConnectionState.CONNECTED) AsamConnected else AsamPurpleBright,
+                            modifier = Modifier.size(21.dp),
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = when {
+                                connState == VpnConnectionState.CONNECTED ->
+                                    if (strings.isRtl) "اتصال رمزنگاری‌شده فعال است" else "Encrypted Tunnel Active"
+                                state.isAuthenticated ->
+                                    if (strings.isRtl) "آماده اتصال با هسته Xray" else "Ready with Xray Core"
+                                else ->
+                                    if (strings.isRtl) "برای اتصال، اشتراک خود را فعال کنید" else "Activate your plan to connect"
+                            },
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                            color = AsamTextPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = state.selectedServer?.config?.displayName
+                                ?: if (strings.isRtl) "انتخاب سرور کم‌پینگ یا ورود کد فعال‌سازی" else "Tap to choose server or enter code",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = AsamTextSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                        contentDescription = null,
+                        tint = AsamTextSecondary,
+                        modifier = Modifier.size(20.dp),
+                    )
                 }
             }
 
@@ -455,7 +549,7 @@ fun HomeScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.height(22.dp))
+            Spacer(modifier = Modifier.height(20.dp))
         }
     }
 }
@@ -595,35 +689,38 @@ private fun HomeStatCell(
         Spacer(modifier = Modifier.height(4.dp))
         Text(
             text = label,
-            style = MaterialTheme.typography.labelSmall,
+            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
             color = AsamTextSecondary,
             maxLines = 1,
         )
-        Spacer(modifier = Modifier.height(2.dp))
-        Row(
-            verticalAlignment = Alignment.Bottom,
-            horizontalArrangement = Arrangement.spacedBy(2.dp),
-        ) {
-            Text(
-                text = value,
-                style = MaterialTheme.typography.labelLarge.copy(
-                    fontFamily = JetBrainsMonoFamily,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 13.5.sp,
-                ),
-                color = AsamTextPrimary,
-                maxLines = 1,
-            )
-            if (unit.isNotEmpty()) {
+        Spacer(modifier = Modifier.height(3.dp))
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+            Row(
+                verticalAlignment = Alignment.Bottom,
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
                 Text(
-                    text = unit,
-                    style = MaterialTheme.typography.labelSmall.copy(
+                    text = value,
+                    style = MaterialTheme.typography.titleMedium.copy(
                         fontFamily = JetBrainsMonoFamily,
-                        fontSize = 9.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 16.sp,
                     ),
-                    color = AsamTextSecondary,
+                    color = AsamTextPrimary,
                     maxLines = 1,
                 )
+                if (unit.isNotEmpty()) {
+                    Text(
+                        text = unit,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = JetBrainsMonoFamily,
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        ),
+                        color = AsamTextSecondary,
+                        maxLines = 1,
+                    )
+                }
             }
         }
     }

@@ -349,7 +349,10 @@ fun TopBarHeader(
 
         Text(
             text = title,
-            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+            style = MaterialTheme.typography.titleLarge.copy(
+                fontWeight = FontWeight.ExtraBold,
+                fontSize = 20.sp,
+            ),
             color = AsamTextPrimary,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -391,21 +394,21 @@ fun AsamPingBottomBar(
 
     Surface(
         modifier = modifier.fillMaxWidth(),
-        color = AsamBgSecondary.copy(alpha = 0.96f),
-        border = BorderStroke(1.dp, AsamBorderSubtle.copy(alpha = 0.45f)),
+        color = AsamBgSecondary.copy(alpha = 0.98f),
+        border = BorderStroke(1.dp, AsamBorderSubtle.copy(alpha = 0.55f)),
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .windowInsetsPadding(WindowInsets.navigationBars)
-                .padding(horizontal = 4.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.SpaceAround,
+                .padding(horizontal = 6.dp, vertical = 7.dp),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             tabs.forEach { tab ->
                 val selected = currentRoute == tab.route
                 val tint by animateColorAsState(
-                    targetValue = if (selected) AsamPurpleBright else AsamTextSecondary,
+                    targetValue = if (selected) AsamPurpleBright else AsamTextSecondary.copy(alpha = 0.85f),
                     label = "nav_tint",
                 )
                 Column(
@@ -416,29 +419,33 @@ fun AsamPingBottomBar(
                         .background(
                             if (selected) {
                                 Brush.verticalGradient(
-                                    listOf(AsamPurpleNeon.copy(alpha = 0.22f), Color.Transparent),
+                                    listOf(AsamPurpleNeon.copy(alpha = 0.28f), AsamPurpleDeep.copy(alpha = 0.14f)),
                                 )
                             } else {
                                 Brush.verticalGradient(listOf(Color.Transparent, Color.Transparent))
                             },
                         )
+                        .then(
+                            if (selected) Modifier.border(0.8.dp, AsamPurpleBright.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
+                            else Modifier,
+                        )
                         .testTag(tab.tag)
                         .clickable { onSelect(tab.route) }
-                        .padding(vertical = 6.dp),
+                        .padding(vertical = 7.dp, horizontal = 2.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Icon(
                         imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
                         contentDescription = tab.label,
                         tint = tint,
-                        modifier = Modifier.size(22.dp),
+                        modifier = Modifier.size(23.dp),
                     )
                     Spacer(modifier = Modifier.height(3.dp))
                     Text(
                         text = tab.label,
                         style = MaterialTheme.typography.labelSmall.copy(
-                            fontSize = 10.sp,
-                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            fontSize = 11.sp,
+                            fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.SemiBold,
                         ),
                         color = tint,
                         maxLines = 1,

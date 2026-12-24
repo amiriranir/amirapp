@@ -210,7 +210,10 @@ class AsamPingViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun setServerTab(tab: ServerTab) {
-        _uiState.update { it.copy(selectedServerTab = tab) }
+        _uiState.update { state ->
+            val allowed = if (state.isAuthenticated) ServerTab.PREMIUM else tab
+            state.copy(selectedServerTab = allowed)
+        }
     }
 
     fun setAutoSelectServer(enabled: Boolean) {
@@ -279,6 +282,7 @@ class AsamPingViewModel(application: Application) : AndroidViewModel(application
                             activationInput = "",
                             activationError = null,
                             isAuthenticated = true,
+                            selectedServerTab = ServerTab.PREMIUM,
                             route = AppRoute.HOME,
                         )
                     }
@@ -581,6 +585,7 @@ class AsamPingViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun showFreeAccessUnavailable() {
+        if (_uiState.value.isAuthenticated) return
         showBanner(_uiState.value.strings.freeUnavailableMsg, isError = false)
     }
 

@@ -118,40 +118,93 @@ fun ServersScreen(
                 },
             )
 
-            // Segmented Premium / Free Tabs
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 8.dp)
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(AsamCardBg.copy(alpha = 0.85f))
-                    .border(1.dp, AsamBorderSubtle, RoundedCornerShape(16.dp))
-                    .padding(4.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                ServerSegmentTab(
-                    label = strings.premiumServersTab,
-                    icon = Icons.Rounded.WorkspacePremium,
-                    selected = state.selectedServerTab == ServerTab.PREMIUM,
-                    activeGradient = listOf(AsamVioletSecondary, AsamPurpleNeon),
-                    iconTint = if (state.selectedServerTab == ServerTab.PREMIUM) AsamGold else AsamTextSecondary,
-                    onClick = { onTabChange(ServerTab.PREMIUM) },
-                    modifier = Modifier.weight(1f),
-                    testTag = "servers_tab_premium",
-                )
-                ServerSegmentTab(
-                    label = strings.freeServersTab,
-                    icon = Icons.Rounded.Wifi,
-                    selected = state.selectedServerTab == ServerTab.FREE,
-                    activeGradient = listOf(AsamCyanFree.copy(alpha = 0.65f), AsamVioletSecondary),
-                    iconTint = if (state.selectedServerTab == ServerTab.FREE) AsamCyanFree else AsamTextSecondary,
-                    onClick = { onTabChange(ServerTab.FREE) },
-                    modifier = Modifier.weight(1f),
-                    testTag = "servers_tab_free",
-                )
+            if (state.isAuthenticated) {
+                // Activated users see ONLY Premium — never show Free servers tab
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(
+                            Brush.horizontalGradient(
+                                listOf(AsamVioletSecondary.copy(alpha = 0.7f), AsamPurpleNeon.copy(alpha = 0.55f)),
+                            ),
+                        )
+                        .border(1.dp, AsamPurpleBright.copy(alpha = 0.55f), RoundedCornerShape(16.dp))
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.WorkspacePremium,
+                            contentDescription = null,
+                            tint = AsamGold,
+                            modifier = Modifier.size(20.dp),
+                        )
+                        Text(
+                            text = strings.premiumServersTab,
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                            color = AsamTextPrimary,
+                        )
+                    }
+                    if (state.servers.isNotEmpty()) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(AsamPurpleDeep.copy(alpha = 0.8f))
+                                .padding(horizontal = 10.dp, vertical = 3.dp),
+                        ) {
+                            Text(
+                                text = "${state.servers.size}",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = JetBrainsMonoFamily,
+                                    fontWeight = FontWeight.Bold,
+                                ),
+                                color = AsamGold,
+                            )
+                        }
+                    }
+                }
+            } else {
+                // Segmented Premium / Free Tabs (shown only before activation)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(AsamCardBg.copy(alpha = 0.85f))
+                        .border(1.dp, AsamBorderSubtle, RoundedCornerShape(16.dp))
+                        .padding(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    ServerSegmentTab(
+                        label = strings.premiumServersTab,
+                        icon = Icons.Rounded.WorkspacePremium,
+                        selected = state.selectedServerTab == ServerTab.PREMIUM,
+                        activeGradient = listOf(AsamVioletSecondary, AsamPurpleNeon),
+                        iconTint = if (state.selectedServerTab == ServerTab.PREMIUM) AsamGold else AsamTextSecondary,
+                        onClick = { onTabChange(ServerTab.PREMIUM) },
+                        modifier = Modifier.weight(1f),
+                        testTag = "servers_tab_premium",
+                    )
+                    ServerSegmentTab(
+                        label = strings.freeServersTab,
+                        icon = Icons.Rounded.Wifi,
+                        selected = state.selectedServerTab == ServerTab.FREE,
+                        activeGradient = listOf(AsamCyanFree.copy(alpha = 0.65f), AsamVioletSecondary),
+                        iconTint = if (state.selectedServerTab == ServerTab.FREE) AsamCyanFree else AsamTextSecondary,
+                        onClick = { onTabChange(ServerTab.FREE) },
+                        modifier = Modifier.weight(1f),
+                        testTag = "servers_tab_free",
+                    )
+                }
             }
 
-            if (state.selectedServerTab == ServerTab.FREE) {
+            if (!state.isAuthenticated && state.selectedServerTab == ServerTab.FREE) {
                 // Honest empty state — no free endpoint in existing backend API
                 Box(
                     modifier = Modifier

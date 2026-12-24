@@ -364,21 +364,23 @@ class NetworkSpeedTestEngine(private val context: Context) {
                     val nowMs = System.currentTimeMillis()
                     val totalElapsedMs = (nowMs - startMs).coerceAtLeast(1L)
                     val deltaMs = nowMs - lastReportMs
-                    if (deltaMs >= 120L || remaining == 0) {
+                    if (deltaMs >= 160L || remaining == 0) {
                         val deltaBytes = sentBytes - lastReportBytes
                         val instantMbps = if (deltaMs > 0L) {
                             (deltaBytes * 8.0) / (deltaMs / 1000.0) / 1_000_000.0
                         } else 0.0
+                        val avgSoFarMbps = (sentBytes * 8.0) / (totalElapsedMs / 1000.0).coerceAtLeast(0.08) / 1_000_000.0
+                        val smoothedMbps = if (totalElapsedMs < 350L) avgSoFarMbps else (instantMbps * 0.45 + avgSoFarMbps * 0.55)
                         val progress = maxOf(
                             sentBytes.toFloat() / targetBytes.toFloat(),
                             totalElapsedMs.toFloat() / maxDurationMs.toFloat(),
                         ).coerceIn(0f, 1f)
                         onUpdate(
                             progress,
-                            instantMbps,
+                            smoothedMbps,
                             sentBytes,
                             host,
-                            ThroughputSample(progress, instantMbps),
+                            if (totalElapsedMs >= 200L) ThroughputSample(progress, smoothedMbps) else null,
                         )
                         lastReportMs = nowMs
                         lastReportBytes = sentBytes
