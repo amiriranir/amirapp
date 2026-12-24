@@ -218,7 +218,23 @@ data class AuthorizedDeviceItem(
     val name: String,
     val platform: String,
     val lastSeen: String? = null,
+    val expiresAt: String? = null,
+    val appVersion: String? = null,
     val isCurrent: Boolean = false,
+)
+
+data class UserAccountInfo(
+    val username: String,
+    val balance: Long,
+    val isReseller: Boolean = false,
+)
+
+data class ServerMessageItem(
+    val id: Long,
+    val title: String,
+    val body: String,
+    val kind: String = "normal",
+    val seen: Boolean = false,
 )
 
 sealed interface DeviceManagementProvider {
@@ -226,9 +242,9 @@ sealed interface DeviceManagementProvider {
     val supportsRemoteRevoke: Boolean
 }
 
-object DefaultDeviceManagementProvider : DeviceManagementProvider {
-    override val supportsRemoteList: Boolean = false
-    override val supportsRemoteRevoke: Boolean = false
+object BackendDeviceManagementProvider : DeviceManagementProvider {
+    override val supportsRemoteList: Boolean = true
+    override val supportsRemoteRevoke: Boolean = true
 }
 
 object AsamPingEndpoints {

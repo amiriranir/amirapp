@@ -20,16 +20,30 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Devices
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Logout
 import androidx.compose.material.icons.rounded.PhoneAndroid
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -43,7 +57,9 @@ import com.example.ui.components.GlassCard
 import com.example.ui.components.ScreenBackground
 import com.example.ui.components.TopBarHeader
 import com.example.ui.theme.AsamBorderSubtle
+import com.example.ui.theme.AsamCardBg
 import com.example.ui.theme.AsamConnected
+import com.example.ui.theme.AsamDivider
 import com.example.ui.theme.AsamError
 import com.example.ui.theme.AsamPurpleBright
 import com.example.ui.theme.AsamPurpleDeep
@@ -55,11 +71,23 @@ import com.example.ui.theme.JetBrainsMonoFamily
 fun DevicesScreen(
     state: MainUiState,
     onBack: () -> Unit,
+    onRefreshDevices: () -> Unit,
+    onRenameCurrentDevice: (String) -> Unit,
+    onRevokeRemoteDevice: (String) -> Unit,
     onRevokeClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val strings = state.strings
     val deviceName = AsamPingApiClient.buildDeviceName()
+    var showRenameDialog by remember { mutableStateOf(false) }
+    var renameDraft by remember { mutableStateOf(deviceName) }
+
+    LaunchedEffect(state.isAuthenticated) {
+        if (state.isAuthenticated) {
+            onRefreshDevices()
+        }
+    }
+
     BackHandler { onBack() }
 
     ScreenBackground {
@@ -71,16 +99,45 @@ fun DevicesScreen(
                 .widthIn(max = 560.dp)
                 .align(Alignment.TopCenter),
         ) {
-            TopBarHeader(title = strings.devicesTitle, onBack = onBack)
+            TopBarHeader(
+                title = strings.devicesTitle,
+                onBack = onBack,
+                trailing = {
+                    if (state.isAuthenticated) {
+                        IconButton(
+                            onClick = onRefreshDevices,
+                            enabled = !state.isLoadingDevices,
+                            modifier = Modifier.testTag("devices_refresh_button"),
+                        ) {
+                            if (state.isLoadingDevices) {
+                                CircularProgressIndicator(
+                                    color = AsamPurpleBright,
+                                    strokeWidth = 2.dp,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Rounded.Refresh,
+                                    contentDescription = "Refresh",
+                                    tint = AsamTextPrimary,
+                                )
+                            }
+                        }
+                    } else {
+                        Spacer(modifier = Modifier.width(48.dp))
+                    }
+                },
+            )
 
             Column(
                 modifier = Modifier
                     .fillMaxSize()
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = 18.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 // Current device card (real Build.MANUFACTURER + Build.MODEL)
+                val currentRemote = state.devices.firstOrNull { it.isCurrent }
                 GlassCard(
                     modifier = Modifier.fillMaxWidth(),
                     borderColor = AsamConnected.copy(alpha = 0.5f),
@@ -115,11 +172,8 @@ fun DevicesScreen(
                             )
                             Spacer(modifier = Modifier.height(2.dp))
                             Text(
-                                text = deviceName,
-                                style = MaterialTheme.typography.titleMedium.copy(
-                                    fontFamily = JetBrainsMonoFamily,
-                                    fontWeight = FontWeight.Bold,
-                                ),
+                                text = currentRemote?.name ?: deviceName,
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                                 color = AsamTextPrimary,
                             )
                             Text(
@@ -128,10 +182,26 @@ fun DevicesScreen(
                                 color = AsamTextSecondary,
                             )
                         }
+                        if (state.isAuthenticated && state.canRenameDevice) {
+                            IconButton(
+                                onClick = {
+                                    renameDraft = currentRemote?.name ?: deviceName
+                                    showRenameDialog = true
+                                },
+                                modifier = Modifier.testTag("devices_rename_button"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Edit,
+                                    contentDescription = "Rename device",
+                                    tint = AsamPurpleBright,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
+                        }
                     }
                 }
 
-                // Remote devices integration notice (honest — no fabricated devices)
+                // Real authorized devices returned from mobile_api.php?action=devices
                 GlassCard(
                     modifier = Modifier.fillMaxWidth(),
                     borderColor = AsamBorderSubtle,
@@ -142,41 +212,103 @@ fun DevicesScreen(
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         Row(
+                            modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Devices,
-                                contentDescription = null,
-                                tint = AsamPurpleBright,
-                                modifier = Modifier.size(22.dp),
-                            )
-                            Text(
-                                text = strings.otherDevicesTitle,
-                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                color = AsamTextPrimary,
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Devices,
+                                    contentDescription = null,
+                                    tint = AsamPurpleBright,
+                                    modifier = Modifier.size(22.dp),
+                                )
+                                Text(
+                                    text = strings.otherDevicesTitle,
+                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                    color = AsamTextPrimary,
+                                )
+                            }
+                            if (state.isAuthenticated) {
+                                Text(
+                                    text = "${state.devices.size}/${state.deviceCapacity}",
+                                    style = MaterialTheme.typography.labelMedium.copy(fontFamily = JetBrainsMonoFamily),
+                                    color = AsamPurpleBright,
+                                )
+                            }
                         }
 
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(AsamPurpleDeep.copy(alpha = 0.35f))
-                                .padding(14.dp),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Info,
-                                contentDescription = null,
-                                tint = AsamTextSecondary,
-                                modifier = Modifier.size(20.dp),
-                            )
-                            Text(
-                                text = strings.devicesNotSupportedMsg,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = AsamTextSecondary,
-                            )
+                        if (!state.isAuthenticated || state.devices.isEmpty()) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(AsamPurpleDeep.copy(alpha = 0.35f))
+                                    .padding(14.dp),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Info,
+                                    contentDescription = null,
+                                    tint = AsamTextSecondary,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                                Text(
+                                    text = if (!state.isAuthenticated) strings.activateFirstDesc
+                                    else if (strings.isRtl) "دستگاه دیگری روی این اشتراک ثبت نشده است."
+                                    else "No additional devices registered on this subscription.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = AsamTextSecondary,
+                                )
+                            }
+                        } else {
+                            state.devices.forEachIndexed { idx, dev ->
+                                if (idx > 0) HorizontalDivider(color = AsamDivider)
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        ) {
+                                            Text(
+                                                text = dev.name,
+                                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                                                color = AsamTextPrimary,
+                                            )
+                                            if (dev.isCurrent) {
+                                                Text(
+                                                    text = if (strings.isRtl) "(فعلی)" else "(current)",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = AsamConnected,
+                                                )
+                                            }
+                                        }
+                                        Text(
+                                            text = listOfNotNull(dev.platform, dev.lastSeen).joinToString(" • "),
+                                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFamily),
+                                            color = AsamTextSecondary,
+                                        )
+                                    }
+                                    if (!dev.isCurrent && state.canRemoveDevices) {
+                                        IconButton(onClick = { onRevokeRemoteDevice(dev.id) }) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.DeleteOutline,
+                                                contentDescription = "Remove device",
+                                                tint = AsamError,
+                                                modifier = Modifier.size(20.dp),
+                                            )
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -206,5 +338,37 @@ fun DevicesScreen(
                 }
             }
         }
+    }
+
+    if (showRenameDialog) {
+        AlertDialog(
+            onDismissRequest = { showRenameDialog = false },
+            containerColor = AsamCardBg,
+            titleContentColor = AsamTextPrimary,
+            title = { Text(if (strings.isRtl) "تغییر نام دستگاه فعلی" else "Rename Current Device", fontWeight = FontWeight.Bold) },
+            text = {
+                OutlinedTextField(
+                    value = renameDraft,
+                    onValueChange = { renameDraft = it.take(80) },
+                    singleLine = true,
+                    label = { Text(if (strings.isRtl) "نام جدید" else "New name") },
+                )
+            },
+            dismissButton = {
+                TextButton(onClick = { showRenameDialog = false }) {
+                    Text(strings.cancel, color = AsamTextSecondary)
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        onRenameCurrentDevice(renameDraft)
+                        showRenameDialog = false
+                    },
+                ) {
+                    Text(strings.ok, color = AsamPurpleBright, fontWeight = FontWeight.Bold)
+                }
+            },
+        )
     }
 }

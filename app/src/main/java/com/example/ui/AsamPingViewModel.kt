@@ -11,16 +11,19 @@ import com.example.data.AppLanguage
 import com.example.data.AppRoute
 import com.example.data.AppStrings
 import com.example.data.AsamPingApiClient
+import com.example.data.AuthorizedDeviceItem
 import com.example.data.ConnectionTelemetry
 import com.example.data.Localization
 import com.example.data.NetworkPathType
 import com.example.data.SecureTokenStore
+import com.example.data.ServerMessageItem
 import com.example.data.ServerProbeResult
 import com.example.data.ServerTab
 import com.example.data.SpeedTestPhase
 import com.example.data.SpeedTestProfile
 import com.example.data.SpeedTestUiState
 import com.example.data.SubscriptionInfo
+import com.example.data.UserAccountInfo
 import com.example.data.VpnConnectionState
 import com.example.data.VpnServerItem
 import com.example.diagnostics.NetworkSpeedTestEngine
@@ -59,6 +62,13 @@ data class MainUiState(
     val showNoticeDialog: Boolean = false,
     val showRevokeDialog: Boolean = false,
     val showAboutDialog: Boolean = false,
+    val userAccount: UserAccountInfo? = null,
+    val devices: List<AuthorizedDeviceItem> = emptyList(),
+    val deviceCapacity: Int = 1,
+    val canRemoveDevices: Boolean = false,
+    val canRenameDevice: Boolean = true,
+    val isLoadingDevices: Boolean = false,
+    val serverMessages: List<ServerMessageItem> = emptyList(),
     val telemetry: ConnectionTelemetry = ConnectionTelemetry(),
     val speedTest: SpeedTestUiState = SpeedTestUiState(),
 ) {
@@ -279,7 +289,7 @@ class AsamPingViewModel(application: Application) : AndroidViewModel(application
                     _uiState.update {
                         it.copy(
                             isActivating = false,
-                            activationError = it.strings.activationInvalidCode,
+                            activationError = mapExchangeError(res.errorCode, it.strings),
                         )
                     }
                 }
@@ -287,7 +297,7 @@ class AsamPingViewModel(application: Application) : AndroidViewModel(application
                     _uiState.update {
                         it.copy(
                             isActivating = false,
-                            activationError = res.message ?: it.strings.errIncompatible,
+                            activationError = mapExchangeError(res.message, it.strings),
                         )
                     }
                 }
@@ -295,7 +305,7 @@ class AsamPingViewModel(application: Application) : AndroidViewModel(application
                     _uiState.update {
                         it.copy(
                             isActivating = false,
-                            activationError = res.message ?: it.strings.errServer,
+                            activationError = mapExchangeError(res.message, it.strings),
                         )
                     }
                 }
@@ -576,6 +586,118 @@ class AsamPingViewModel(application: Application) : AndroidViewModel(application
 
     fun showNoticeDialog(show: Boolean) {
         _uiState.update { it.copy(showNoticeDialog = show) }
+        if (show) {
+            fetchMessages()
+        }
+    }
+
+    fun fetchDevices() {
+        val token = tokenStore.readAccessToken() ?: return
+        if (_uiState.value.isLoadingDevices) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoadingDevices = true) }
+            when (val res = apiClient.fetchDevices(token)) {
+                is ApiResult.Success -> {
+                    _uiState.update {
+                        it.copy(
+                            isLoadingDevices = false,
+                            devices = res.data.devices,
+                            deviceCapacity = res.data.capacity,
+                            canRemoveDevices = res.data.canRemove,
+                            canRenameDevice = res.data.canRename,
+                        )
+                    }
+                }
+                is ApiResult.Unauthorized -> {
+                    _uiState.update { it.copy(isLoadingDevices = false) }
+                    if (res.httpCode == 401) handleSessionInvalidated()
+                }
+                else -> _uiState.update { it.copy(isLoadingDevices = false) }
+            }
+        }
+    }
+
+    fun renameCurrentDevice(newName: String) {
+        val token = tokenStore.readAccessToken() ?: return
+        val trimmed = newName.trim()
+        if (trimmed.isEmpty()) return
+        viewModelScope.launch {
+            when (apiClient.renameCurrentDevice(token, trimmed)) {
+                is ApiResult.Success -> {
+                    showBanner(
+                        if (_uiState.value.strings.isRtl) "نام دستگاه به‌روزرسانی شد." else "Device renamed.",
+                        isError = false,
+                    )
+                    fetchDevices()
+                }
+                else -> showBanner(_uiState.value.strings.errServer, isError = true)
+            }
+        }
+    }
+
+    fun revokeRemoteDevice(deviceId: String) {
+        val token = tokenStore.readAccessToken() ?: return
+        val idLong = deviceId.toLongOrNull() ?: return
+        viewModelScope.launch {
+            when (val res = apiClient.revokeDeviceById(token, idLong)) {
+                is ApiResult.Success -> {
+                    if (res.data) {
+                        handleSessionInvalidated(showExpiredBanner = false)
+                    } else {
+                        showBanner(
+                            if (_uiState.value.strings.isRtl) "دستگاه با موفقیت حذف شد." else "Device removed.",
+                            isError = false,
+                        )
+                        fetchDevices()
+                    }
+                }
+                else -> showBanner(_uiState.value.strings.errServer, isError = true)
+            }
+        }
+    }
+
+    fun fetchMessages() {
+        val token = tokenStore.readAccessToken() ?: return
+        viewModelScope.launch {
+            when (val res = apiClient.fetchMessages(token)) {
+                is ApiResult.Success -> {
+                    _uiState.update { it.copy(serverMessages = res.data) }
+                    res.data.filter { !it.seen }.take(10).forEach { msg ->
+                        apiClient.markMessageRead(token, msg.id)
+                    }
+                }
+                else -> Unit
+            }
+        }
+    }
+
+    fun applyDeepLinkCode(rawCode: String) {
+        val normalized = ActivationCodeValidator.normalize(rawCode)
+        if (normalized.isNotEmpty()) {
+            _uiState.update {
+                it.copy(
+                    activationInput = normalized,
+                    activationError = null,
+                    route = AppRoute.ACTIVATION,
+                )
+            }
+        }
+    }
+
+    private fun mapExchangeError(code: String?, strings: AppStrings): String {
+        val fa = strings.isRtl
+        return when (code) {
+            "invalid_code" -> strings.activationInvalidCode
+            "code_not_found" -> if (fa) "این کد فعال‌سازی در سرور یافت نشد. دوباره از mobile.php کد بسازید." else "Activation code not found on server."
+            "code_already_used" -> if (fa) "این کد قبلاً استفاده شده است. یک کد جدید از سایت بسازید." else "Activation code was already used."
+            "code_expired", "code_expired_or_used" -> if (fa) "کد منقضی یا استفاده‌شده است. لطفاً از سایت کد جدید صادر کنید." else "Activation code expired or already used."
+            "capacity_full" -> if (fa) "ظرفیت دستگاه‌های مجاز این اشتراک پر شده است." else "Device capacity for this subscription is full."
+            "schema_upgrade_required" -> if (fa) "لطفاً فایل upgrade_mobile_fix.sql را روی دیتابیس سایت اجرا کنید." else "Database schema upgrade required on server."
+            "disabled" -> if (fa) "فعال‌سازی اپلیکیشن از پنل مدیریت غیرفعال است." else "App activation is disabled by administrator."
+            "account_disabled" -> if (fa) "حساب کاربری شما غیرفعال شده است." else "Your account is disabled."
+            "rate_limited" -> if (fa) "تعداد تلاش زیاد بود؛ چند دقیقه دیگر امتحان کنید." else "Too many attempts. Please wait a few minutes."
+            else -> code?.takeIf { it.isNotBlank() } ?: strings.errServer
+        }
     }
 
     fun showAboutDialog(show: Boolean) {

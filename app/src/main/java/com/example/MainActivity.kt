@@ -115,6 +115,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        handleDeepLink(intent)
 
         setContent {
             val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -323,6 +324,9 @@ class MainActivity : ComponentActivity() {
                                     AppRoute.DEVICES -> DevicesScreen(
                                         state = state,
                                         onBack = { viewModel.navigateBack() },
+                                        onRefreshDevices = { viewModel.fetchDevices() },
+                                        onRenameCurrentDevice = { viewModel.renameCurrentDevice(it) },
+                                        onRevokeRemoteDevice = { viewModel.revokeRemoteDevice(it) },
                                         onRevokeClick = { viewModel.requestRevokeDialog(true) },
                                     )
                                     AppRoute.SETTINGS -> SettingsScreen(
@@ -374,11 +378,21 @@ class MainActivity : ComponentActivity() {
                             textContentColor = AsamTextSecondary,
                             title = { Text(state.strings.noticeTitle, fontWeight = FontWeight.Bold) },
                             text = {
-                                Text(
-                                    text = state.serverNotice.ifBlank {
-                                        if (state.strings.isRtl) "اعلان جدیدی از سرور ثبت نشده است." else "No active server announcements."
-                                    },
-                                )
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    if (state.serverNotice.isNotBlank()) {
+                                        Text(state.serverNotice, color = AsamTextPrimary)
+                                    }
+                                    state.serverMessages.take(5).forEach { msg ->
+                                        HorizontalDivider(color = AsamDivider)
+                                        Text(msg.title, fontWeight = FontWeight.Bold, color = AsamPurpleBright)
+                                        Text(msg.body, color = AsamTextSecondary)
+                                    }
+                                    if (state.serverNotice.isBlank() && state.serverMessages.isEmpty()) {
+                                        Text(
+                                            text = if (state.strings.isRtl) "اعلان جدیدی از سرور ثبت نشده است." else "No active server announcements.",
+                                        )
+                                    }
+                                }
                             },
                             confirmButton = {
                                 TextButton(onClick = { viewModel.showNoticeDialog(false) }) {
@@ -445,6 +459,19 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handleDeepLink(intent)
+    }
+
+    private fun handleDeepLink(intent: Intent?) {
+        val data = intent?.data ?: return
+        if (data.scheme == "asamping" && data.host == "activate") {
+            val code = data.getQueryParameter("code").orEmpty()
+            viewModel.applyDeepLinkCode(code)
         }
     }
 

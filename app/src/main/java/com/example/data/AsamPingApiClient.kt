@@ -18,14 +18,14 @@ import javax.net.ssl.SSLException
 
 sealed class ApiResult<out T> {
     data class Success<T>(val data: T) : ApiResult<T>()
-    data class Unauthorized(val httpCode: Int) : ApiResult<Nothing>()
+    data class Unauthorized(val httpCode: Int, val errorCode: String? = null) : ApiResult<Nothing>()
     data class IncompatibleConfig(val message: String?) : ApiResult<Nothing>()
     data class ServerError(val httpCode: Int, val message: String?) : ApiResult<Nothing>()
     data class NetworkError(val isTimeout: Boolean, val isTlsError: Boolean) : ApiResult<Nothing>()
     data class InvalidResponse(val reason: String) : ApiResult<Nothing>()
 }
 
-data class ExchangeResponse(val token: String)
+data class ExchangeResponse(val token: String, val username: String? = null)
 
 data class ServicesResponse(
     val service: SubscriptionInfo,
@@ -36,6 +36,13 @@ data class ConnectResponse(
     val service: SubscriptionInfo,
     val notice: String,
     val links: List<String>,
+)
+
+data class DevicesListResponse(
+    val devices: List<AuthorizedDeviceItem>,
+    val capacity: Int,
+    val canRemove: Boolean,
+    val canRename: Boolean,
 )
 
 class AsamPingApiClient {
@@ -55,6 +62,8 @@ class AsamPingApiClient {
         val body = JSONObject().apply {
             put("code", code)
             put("device_name", deviceName)
+            put("device_os", "Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
+            put("app_version", com.example.BuildConfig.VERSION_NAME)
         }
         return when (val res = postJson("exchange", body, token = null)) {
             is ApiResult.Success -> {
@@ -66,10 +75,145 @@ class AsamPingApiClient {
                     if (token.isEmpty()) {
                         ApiResult.InvalidResponse("missing_token")
                     } else {
-                        ApiResult.Success(ExchangeResponse(token = token))
+                        val username = json.optJSONObject("user")?.optString("username")?.takeIf { it.isNotBlank() }
+                        ApiResult.Success(ExchangeResponse(token = token, username = username))
                     }
                 }
             }
+            is ApiResult.Unauthorized -> res
+            is ApiResult.IncompatibleConfig -> res
+            is ApiResult.ServerError -> res
+            is ApiResult.NetworkError -> res
+            is ApiResult.InvalidResponse -> res
+        }
+    }
+
+    suspend fun fetchMe(token: String): ApiResult<UserAccountInfo> {
+        return when (val res = postJson("me", JSONObject(), token)) {
+            is ApiResult.Success -> {
+                val u = res.data.optJSONObject("user") ?: return ApiResult.InvalidResponse("missing_user")
+                ApiResult.Success(
+                    UserAccountInfo(
+                        username = u.optString("username", ""),
+                        balance = u.optLong("balance", 0L),
+                        isReseller = u.optBoolean("is_rep", false),
+                    ),
+                )
+            }
+            is ApiResult.Unauthorized -> res
+            is ApiResult.IncompatibleConfig -> res
+            is ApiResult.ServerError -> res
+            is ApiResult.NetworkError -> res
+            is ApiResult.InvalidResponse -> res
+        }
+    }
+
+    suspend fun fetchDevices(token: String): ApiResult<DevicesListResponse> {
+        return when (val res = postJson("devices", JSONObject(), token)) {
+            is ApiResult.Success -> {
+                val json = res.data
+                if (!json.optBoolean("ok", false)) {
+                    ApiResult.ServerError(200, json.optString("error").ifBlank { null })
+                } else {
+                    val arr = json.optJSONArray("devices") ?: JSONArray()
+                    val list = buildList {
+                        for (i in 0 until arr.length()) {
+                            val obj = arr.optJSONObject(i) ?: continue
+                            add(
+                                AuthorizedDeviceItem(
+                                    id = obj.optString("id", obj.optLong("id", 0L).toString()),
+                                    name = obj.optString("device_name", "Mobile device"),
+                                    platform = obj.optString("device_os", "").ifBlank { "Android" },
+                                    lastSeen = obj.optString("last_seen_at").takeIf { it.isNotBlank() && it != "null" },
+                                    expiresAt = obj.optString("expires_at").takeIf { it.isNotBlank() && it != "null" },
+                                    appVersion = obj.optString("app_version").takeIf { it.isNotBlank() && it != "null" },
+                                    isCurrent = obj.optBoolean("is_current", false),
+                                ),
+                            )
+                        }
+                    }
+                    ApiResult.Success(
+                        DevicesListResponse(
+                            devices = list,
+                            capacity = json.optInt("capacity", list.size.coerceAtLeast(1)),
+                            canRemove = json.optBoolean("can_remove", false),
+                            canRename = json.optBoolean("can_rename", true),
+                        ),
+                    )
+                }
+            }
+            is ApiResult.Unauthorized -> res
+            is ApiResult.IncompatibleConfig -> res
+            is ApiResult.ServerError -> res
+            is ApiResult.NetworkError -> res
+            is ApiResult.InvalidResponse -> res
+        }
+    }
+
+    suspend fun renameCurrentDevice(token: String, newName: String): ApiResult<Unit> {
+        val body = JSONObject().put("name", newName.trim().take(120))
+        return when (val res = postJson("rename_device", body, token)) {
+            is ApiResult.Success -> {
+                if (res.data.optBoolean("ok", false)) ApiResult.Success(Unit)
+                else ApiResult.ServerError(200, res.data.optString("error").ifBlank { null })
+            }
+            is ApiResult.Unauthorized -> res
+            is ApiResult.IncompatibleConfig -> res
+            is ApiResult.ServerError -> res
+            is ApiResult.NetworkError -> res
+            is ApiResult.InvalidResponse -> res
+        }
+    }
+
+    suspend fun revokeDeviceById(token: String, deviceId: Long): ApiResult<Boolean> {
+        val body = JSONObject().put("device_id", deviceId)
+        return when (val res = postJson("revoke_device", body, token)) {
+            is ApiResult.Success -> {
+                if (res.data.optBoolean("ok", false)) {
+                    ApiResult.Success(res.data.optBoolean("revoked_current", false))
+                } else {
+                    ApiResult.ServerError(200, res.data.optString("error").ifBlank { null })
+                }
+            }
+            is ApiResult.Unauthorized -> res
+            is ApiResult.IncompatibleConfig -> res
+            is ApiResult.ServerError -> res
+            is ApiResult.NetworkError -> res
+            is ApiResult.InvalidResponse -> res
+        }
+    }
+
+    suspend fun fetchMessages(token: String): ApiResult<List<ServerMessageItem>> {
+        return when (val res = postJson("messages", JSONObject(), token)) {
+            is ApiResult.Success -> {
+                val arr = res.data.optJSONArray("messages") ?: JSONArray()
+                val items = buildList {
+                    for (i in 0 until arr.length()) {
+                        val obj = arr.optJSONObject(i) ?: continue
+                        add(
+                            ServerMessageItem(
+                                id = obj.optLong("id", 0L),
+                                title = obj.optString("title", ""),
+                                body = obj.optString("body", ""),
+                                kind = obj.optString("kind", "normal"),
+                                seen = obj.optInt("seen", 0) == 1 || obj.optBoolean("seen", false),
+                            ),
+                        )
+                    }
+                }
+                ApiResult.Success(items)
+            }
+            is ApiResult.Unauthorized -> res
+            is ApiResult.IncompatibleConfig -> res
+            is ApiResult.ServerError -> res
+            is ApiResult.NetworkError -> res
+            is ApiResult.InvalidResponse -> res
+        }
+    }
+
+    suspend fun markMessageRead(token: String, id: Long): ApiResult<Unit> {
+        return when (val res = postJson("read_message", JSONObject().put("id", id), token)) {
+            is ApiResult.Success -> ApiResult.Success(Unit)
             is ApiResult.Unauthorized -> res
             is ApiResult.IncompatibleConfig -> res
             is ApiResult.ServerError -> res
@@ -152,11 +296,12 @@ class AsamPingApiClient {
     }
 
     suspend fun checkHealth(): BackendHealthResult = withContext(Dispatchers.IO) {
-        val url = "${AsamPingEndpoints.MOBILE_API_URL}?action=services"
+        val url = "${AsamPingEndpoints.MOBILE_API_URL}?action=ping"
         val startNanos = System.nanoTime()
         val request = Request.Builder()
             .url(url)
-            .head()
+            .post("{}".toRequestBody(jsonMediaType))
+            .header("Content-Type", "application/json")
             .header("Accept", "application/json")
             .build()
         try {
@@ -206,24 +351,23 @@ class AsamPingApiClient {
                 val rawBody = readLimitedBody(response.body?.byteStream(), MAX_RESPONSE_BYTES)
                     ?: return@withContext ApiResult.InvalidResponse("response_too_large")
 
+                val errCode = runCatching {
+                    JSONObject(rawBody).optString("error").ifBlank {
+                        JSONObject(rawBody).optString("message").ifBlank { null }
+                    }
+                }.getOrNull()
+
                 if (code == 401 || code == 403) {
-                    return@withContext ApiResult.Unauthorized(code)
+                    return@withContext ApiResult.Unauthorized(code, errCode)
                 }
                 if (code == 422) {
-                    val msg = runCatching {
-                        JSONObject(rawBody).optString("error").ifBlank { null }
-                    }.getOrNull()
-                    return@withContext ApiResult.IncompatibleConfig(msg)
+                    return@withContext ApiResult.IncompatibleConfig(errCode)
                 }
                 if (code in 300..399) {
                     return@withContext ApiResult.InvalidResponse("redirect_blocked")
                 }
                 if (code !in 200..299) {
-                    val msg = runCatching {
-                        val j = JSONObject(rawBody)
-                        j.optString("error").ifBlank { j.optString("message").ifBlank { null } }
-                    }.getOrNull()
-                    return@withContext ApiResult.ServerError(code, msg)
+                    return@withContext ApiResult.ServerError(code, errCode)
                 }
 
                 val json = runCatching { JSONObject(rawBody) }
@@ -257,6 +401,15 @@ class AsamPingApiClient {
     }
 
     private fun parseSubscription(obj: JSONObject, notice: String): SubscriptionInfo {
+        val expireEpoch = obj.optLong("expire", 0L)
+        val formattedEnd = if (expireEpoch > 0L) {
+            runCatching {
+                java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US)
+                    .format(java.util.Date(expireEpoch * 1000L))
+            }.getOrNull()
+        } else {
+            obj.optString("end_date").takeIf { it.isNotBlank() && it != "null" }
+        }
         return SubscriptionInfo(
             id = obj.optString("id", "").trim(),
             active = obj.optBoolean("active", false),
@@ -266,7 +419,7 @@ class AsamPingApiClient {
             notice = notice,
             accountName = obj.optString("name").takeIf { it.isNotBlank() && it != "null" },
             startDate = obj.optString("start_date").takeIf { it.isNotBlank() && it != "null" },
-            endDate = obj.optString("end_date").takeIf { it.isNotBlank() && it != "null" },
+            endDate = formattedEnd,
             allowedUsers = if (obj.has("allowed_users") && !obj.isNull("allowed_users")) obj.optInt("allowed_users") else null,
             activeDevices = if (obj.has("active_devices") && !obj.isNull("active_devices")) obj.optInt("active_devices") else null,
         )
