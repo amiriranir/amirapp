@@ -266,6 +266,20 @@ data class AppUpdateState(
         get() = if (totalBytes > 0L) (downloadedBytes.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f) else 0f
 }
 
+data class FreeTierStatus(
+    val checked: Boolean = false,
+    val enabled: Boolean = false,
+    val title: String = "",
+    val notice: String = "",
+    val disabledMessage: String = "",
+    val serverCount: Int = 0,
+)
+
+data class FreeConnectResponse(
+    val notice: String = "",
+    val links: List<String> = emptyList(),
+)
+
 sealed interface DeviceManagementProvider {
     val supportsRemoteList: Boolean
     val supportsRemoteRevoke: Boolean

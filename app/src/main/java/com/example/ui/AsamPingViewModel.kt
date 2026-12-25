@@ -29,9 +29,6 @@ import com.example.data.UserAccountInfo
 import com.example.data.VpnConnectionState
 import com.example.data.VpnServerItem
 import com.example.diagnostics.NetworkSpeedTestEngine
-import com.example.update.AppUpdateInstaller
-import com.example.update.DownloadUpdateResult
-import com.example.update.InstallLaunchResult
 import com.example.vpn.AsamPingVpnService
 import com.example.vpn.ServerLatencyProber
 import com.example.vpn.VpnConfigParser
@@ -50,6 +47,9 @@ data class MainUiState(
     val route: AppRoute = AppRoute.HOME,
     val previousRoute: AppRoute = AppRoute.HOME,
     val isAuthenticated: Boolean = false,
+    val isFreeMode: Boolean = false,
+    val freeStatus: com.example.data.FreeTierStatus = com.example.data.FreeTierStatus(),
+    val isLoadingFree: Boolean = false,
     val subscription: SubscriptionInfo? = null,
     val serverNotice: String = "",
     val hasUnreadNotice: Boolean = false,
@@ -93,12 +93,10 @@ class AsamPingViewModel(application: Application) : AndroidViewModel(application
     private val apiClient = AsamPingApiClient()
     private val prober = ServerLatencyProber()
     private val speedTestEngine = NetworkSpeedTestEngine(application)
-    private val updateInstaller = AppUpdateInstaller(application)
 
     private var syncLoopJob: Job? = null
     private var messageLoopJob: Job? = null
     private var speedTestJob: Job? = null
-    private var updateDownloadJob: Job? = null
     private var isForegroundVisible = false
     private var userWantsConnected = false
     private val failedServerIds = mutableSetOf<String>()
@@ -147,7 +145,8 @@ class AsamPingViewModel(application: Application) : AndroidViewModel(application
                             ),
                         )
                         .firstOrNull()
-                    if (fallback != null && stateSnap.isAuthenticated && stateSnap.subscription?.active != false) {
+                    val canRetry = (stateSnap.isAuthenticated && stateSnap.subscription?.active != false) || stateSnap.isFreeMode
+                    if (fallback != null && canRetry) {
                         tokenStore.saveSelectedServerId(fallback.config.id)
                         _uiState.update { it.copy(telemetry = telemetry, selectedServerId = fallback.config.id) }
                         connectSelectedServer(isFailover = true)
@@ -176,6 +175,8 @@ class AsamPingViewModel(application: Application) : AndroidViewModel(application
         if (_uiState.value.isAuthenticated) {
             refreshSubscriptionAndMaybeServers(fetchServers = true)
             fetchMessages(markRead = false)
+        } else {
+            refreshFreeStatus()
         }
     }
 
@@ -188,6 +189,8 @@ class AsamPingViewModel(application: Application) : AndroidViewModel(application
             fetchMessages(markRead = false)
             startPeriodicSyncLoop()
             startMessageSyncLoop()
+        } else {
+            refreshFreeStatus()
         }
         if (!_uiState.value.updateState.checked && !_uiState.value.updateState.checking) {
             checkForAppUpdate(openDialog = false)
@@ -237,6 +240,8 @@ class AsamPingViewModel(application: Application) : AndroidViewModel(application
         if (current == target) return
         if (target == AppRoute.DIAGNOSTICS) {
             refreshSpeedTestNetworkPath()
+        } else if (target == AppRoute.ACCESS_SELECTION && !_uiState.value.isAuthenticated) {
+            refreshFreeStatus()
         }
         _uiState.update {
             it.copy(
@@ -261,7 +266,7 @@ class AsamPingViewModel(application: Application) : AndroidViewModel(application
                 true
             }
             AppRoute.ACCESS_SELECTION -> {
-                val target = if (state.isAuthenticated) AppRoute.HOME else return false
+                val target = if (state.isAuthenticated || state.isFreeMode) AppRoute.HOME else return false
                 _uiState.update { it.copy(route = target) }
                 true
             }
@@ -341,6 +346,7 @@ class AsamPingViewModel(application: Application) : AndroidViewModel(application
                             activationInput = "",
                             activationError = null,
                             isAuthenticated = true,
+                            isFreeMode = false,
                             selectedServerTab = ServerTab.PREMIUM,
                             route = AppRoute.HOME,
                         )
@@ -567,12 +573,12 @@ class AsamPingViewModel(application: Application) : AndroidViewModel(application
      */
     fun connectSelectedServer(isFailover: Boolean = false) {
         val state = _uiState.value
-        if (!state.isAuthenticated) {
+        if (!state.isAuthenticated && !state.isFreeMode) {
             navigateTo(AppRoute.ACCESS_SELECTION)
             return
         }
         val sub = state.subscription
-        if (sub != null && !sub.active) {
+        if (state.isAuthenticated && sub != null && !sub.active) {
             userWantsConnected = false
             failedServerIds.clear()
             showBanner(state.strings.errInactiveSub, true)
@@ -676,9 +682,120 @@ class AsamPingViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    fun showFreeAccessUnavailable() {
+    fun refreshFreeStatus() {
         if (_uiState.value.isAuthenticated) return
-        showBanner(_uiState.value.strings.freeUnavailableMsg, isError = false)
+        viewModelScope.launch {
+            when (val res = apiClient.fetchFreeStatus()) {
+                is ApiResult.Success -> {
+                    val fs = res.data
+                    val wasFree = _uiState.value.isFreeMode
+                    _uiState.update { state ->
+                        val next = state.copy(freeStatus = fs)
+                        if (!fs.enabled && wasFree) {
+                            next.copy(
+                                isFreeMode = false,
+                                servers = emptyList(),
+                                selectedServerId = null,
+                                bannerMessage = fs.disabledMessage.ifBlank { state.strings.freeUnavailableMsg },
+                                bannerIsError = false,
+                            )
+                        } else {
+                            next
+                        }
+                    }
+                    if (!fs.enabled && wasFree && isVpnActive()) {
+                        stopVpn()
+                    }
+                }
+                else -> Unit
+            }
+        }
+    }
+
+    fun enterFreeMode() {
+        if (_uiState.value.isAuthenticated || _uiState.value.isLoadingFree) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoadingFree = true, bannerMessage = null) }
+            when (val res = apiClient.fetchFreeLinks()) {
+                is ApiResult.Success -> {
+                    val parsed = VpnConfigParser.parseAll(res.data.links)
+                    if (parsed.isEmpty()) {
+                        _uiState.update {
+                            it.copy(
+                                isLoadingFree = false,
+                                isFreeMode = false,
+                                freeStatus = it.freeStatus.copy(enabled = false, serverCount = 0),
+                                bannerMessage = it.strings.freeUnavailableMsg,
+                                bannerIsError = false,
+                            )
+                        }
+                        return@launch
+                    }
+                    val initialItems = parsed.map {
+                        VpnServerItem(config = it, probe = ServerProbeResult(probing = true))
+                    }
+                    _uiState.update {
+                        it.copy(
+                            isLoadingFree = false,
+                            isFreeMode = true,
+                            selectedServerTab = ServerTab.FREE,
+                            serverNotice = res.data.notice,
+                            hasUnreadNotice = isNoticeUnread(res.data.notice),
+                            servers = initialItems,
+                            selectedServerId = initialItems.firstOrNull()?.config?.id,
+                            route = AppRoute.HOME,
+                        )
+                    }
+                    prober.probeServers(parsed) { id, probeResult ->
+                        _uiState.update { state ->
+                            val updated = state.servers.map { item ->
+                                if (item.config.id == id) item.copy(probe = probeResult) else item
+                            }
+                            state.copy(servers = updated)
+                        }
+                    }
+                    pickBestReachableServer()
+                }
+                is ApiResult.ServerError -> {
+                    val disabledMsg = res.message?.takeIf { it.isNotBlank() }
+                        ?: _uiState.value.freeStatus.disabledMessage.ifBlank { _uiState.value.strings.freeUnavailableMsg }
+                    _uiState.update {
+                        it.copy(
+                            isLoadingFree = false,
+                            isFreeMode = false,
+                            freeStatus = it.freeStatus.copy(enabled = false, serverCount = 0),
+                            bannerMessage = disabledMsg,
+                            bannerIsError = false,
+                        )
+                    }
+                }
+                else -> {
+                    _uiState.update {
+                        it.copy(
+                            isLoadingFree = false,
+                            bannerMessage = it.strings.errNetwork,
+                            bannerIsError = true,
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    fun exitFreeMode() {
+        if (isVpnActive()) stopVpn()
+        _uiState.update {
+            it.copy(
+                isFreeMode = false,
+                servers = emptyList(),
+                selectedServerId = null,
+                route = AppRoute.ACCESS_SELECTION,
+            )
+        }
+    }
+
+    fun showFreeAccessUnavailable() {
+        enterFreeMode()
     }
 
     private fun isNoticeUnread(notice: String): Boolean {
@@ -848,117 +965,6 @@ class AsamPingViewModel(application: Application) : AndroidViewModel(application
 
     fun dismissUpdateDialog() {
         _uiState.update { it.copy(showUpdateDialog = false) }
-    }
-
-    fun startAppUpdateDownload() {
-        val info = _uiState.value.updateState.info ?: return
-        if (_uiState.value.updateState.downloading) return
-        updateDownloadJob?.cancel()
-        _uiState.update {
-            it.copy(
-                updateState = it.updateState.copy(
-                    downloading = true,
-                    downloadedBytes = 0L,
-                    totalBytes = info.sizeBytes,
-                    downloadedApkPath = null,
-                    needsInstallPermission = false,
-                    error = null,
-                ),
-            )
-        }
-        updateDownloadJob = viewModelScope.launch {
-            try {
-                when (val res = updateInstaller.downloadApk(
-                    url = info.downloadUrl,
-                    expectedSha256 = info.sha256,
-                ) { downloaded, total ->
-                    _uiState.update { state ->
-                        state.copy(
-                            updateState = state.updateState.copy(
-                                downloadedBytes = downloaded,
-                                totalBytes = if (total > 0L) total else state.updateState.totalBytes,
-                            ),
-                        )
-                    }
-                }) {
-                    is DownloadUpdateResult.Ready -> {
-                        val path = res.apkFile.absolutePath
-                        _uiState.update {
-                            it.copy(
-                                updateState = it.updateState.copy(
-                                    downloading = false,
-                                    downloadedApkPath = path,
-                                    error = null,
-                                ),
-                            )
-                        }
-                        installDownloadedUpdate()
-                    }
-                    is DownloadUpdateResult.Failed -> {
-                        val errText = when (res.reason) {
-                            "checksum_mismatch", "invalid_apk" -> _uiState.value.strings.updateChecksumError
-                            else -> _uiState.value.strings.errNetwork
-                        }
-                        _uiState.update {
-                            it.copy(
-                                updateState = it.updateState.copy(
-                                    downloading = false,
-                                    error = errText,
-                                ),
-                            )
-                        }
-                    }
-                }
-            } catch (_: CancellationException) {
-                _uiState.update {
-                    it.copy(
-                        updateState = it.updateState.copy(
-                            downloading = false,
-                            downloadedBytes = 0L,
-                        ),
-                    )
-                }
-            }
-        }
-    }
-
-    fun cancelAppUpdateDownload() {
-        updateDownloadJob?.cancel()
-        updateDownloadJob = null
-        _uiState.update {
-            it.copy(
-                updateState = it.updateState.copy(
-                    downloading = false,
-                    downloadedBytes = 0L,
-                ),
-            )
-        }
-    }
-
-    fun installDownloadedUpdate() {
-        val path = _uiState.value.updateState.downloadedApkPath ?: return
-        val file = java.io.File(path)
-        when (updateInstaller.launchInstaller(file)) {
-            is InstallLaunchResult.Launched -> {
-                _uiState.update {
-                    it.copy(updateState = it.updateState.copy(needsInstallPermission = false, error = null))
-                }
-            }
-            is InstallLaunchResult.NeedsPermission -> {
-                _uiState.update {
-                    it.copy(updateState = it.updateState.copy(needsInstallPermission = true))
-                }
-            }
-            is InstallLaunchResult.Failed -> {
-                _uiState.update {
-                    it.copy(
-                        updateState = it.updateState.copy(
-                            error = _uiState.value.strings.updateChecksumError,
-                        ),
-                    )
-                }
-            }
-        }
     }
 
     fun checkForAppUpdate(openDialog: Boolean = true) {

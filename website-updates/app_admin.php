@@ -6,8 +6,116 @@ require_once __DIR__ . '/web_security.php';
 require_once __DIR__ . '/mobile_lib.php';
 require_once __DIR__ . '/PasarGuard.php';
 
+$isAjax = strtolower((string)($_SERVER['HTTP_X_REQUESTED_WITH'] ?? '')) === 'xmlhttprequest';
+
+function apJson(bool $ok, array $payload = [], int $status = 200): void {
+    while (ob_get_level() > 0) {
+        @ob_end_clean();
+    }
+    http_response_code($status);
+    header('Content-Type: application/json; charset=utf-8');
+    header('Cache-Control: no-store, private');
+    echo json_encode(array_merge(['ok' => $ok], $payload), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    exit;
+}
+
+function apIniBytes(string $key): int {
+    $raw = trim((string)ini_get($key));
+    if ($raw === '' || $raw === '-1') {
+        return 0;
+    }
+    $unit = strtolower(substr($raw, -1));
+    $val = (float)$raw;
+    switch ($unit) {
+        case 'g': return (int)($val * 1073741824);
+        case 'm': return (int)($val * 1048576);
+        case 'k': return (int)($val * 1024);
+        default: return (int)$val;
+    }
+}
+
+function apUploadErrText(int $code): string {
+    switch ($code) {
+        case UPLOAD_ERR_INI_SIZE:
+            return 'حجم فایل بیشتر از محدودیت upload_max_filesize هاست (' . ini_get('upload_max_filesize') . ') است.';
+        case UPLOAD_ERR_FORM_SIZE:
+            return 'حجم فایل بیشتر از حد مجاز فرم است.';
+        case UPLOAD_ERR_PARTIAL:
+            return 'فایل به‌صورت ناقص دریافت شد؛ دوباره تلاش کنید.';
+        case UPLOAD_ERR_NO_FILE:
+            return 'هیچ فایلی انتخاب نشده است.';
+        case UPLOAD_ERR_NO_TMP_DIR:
+            return 'پوشه موقت (tmp) در هاست در دسترس نیست.';
+        case UPLOAD_ERR_CANT_WRITE:
+            return 'هاست اجازه نوشتن فایل روی دیسک را نداد (فضا یا دسترسی را بررسی کنید).';
+        case UPLOAD_ERR_EXTENSION:
+            return 'یکی از افزونه‌های PHP آپلود را متوقف کرد.';
+        default:
+            return 'خطای ناشناخته PHP هنگام دریافت فایل (کد ' . $code . ').';
+    }
+}
+
+function apCleanupOldChunks(string $dir): void {
+    $files = @glob($dir . '/.apk_upload_*.part');
+    if (!is_array($files)) {
+        return;
+    }
+    $cutoff = time() - 7200;
+    foreach ($files as $f) {
+        if (is_file($f) && (int)@filemtime($f) < $cutoff) {
+            @unlink($f);
+        }
+    }
+}
+
+function apReplaceFile(string $src, string $dst): bool {
+    @chmod($src, 0644);
+    if (@rename($src, $dst)) {
+        return true;
+    }
+    if (@copy($src, $dst)) {
+        @chmod($dst, 0644);
+        @unlink($src);
+        return true;
+    }
+    return false;
+}
+
+function apWriteRelease(string $verName, int $verCode, int $minCode, string $notes, string $apkPath): array {
+    $sha256 = is_file($apkPath) ? (string)hash_file('sha256', $apkPath) : '';
+    $sizeBytes = is_file($apkPath) ? (int)@filesize($apkPath) : 0;
+    $hostRaw = preg_replace('/[^a-zA-Z0-9.-]/', '', (string)($_SERVER['HTTP_HOST'] ?? 'asamping.ir'));
+    $dirRaw = rtrim(str_replace('\\', '/', dirname((string)($_SERVER['SCRIPT_NAME'] ?? '/asamping/app_admin.php'))), '/');
+    $downloadUrl = 'https://' . ($hostRaw !== '' ? $hostRaw : 'asamping.ir') . $dirRaw . '/Asamping.apk';
+
+    $payload = [
+        'name' => 'AsamPing',
+        'version' => $verName,
+        'version_code' => $verCode,
+        'build_date' => gmdate('Y-m-d'),
+        'notes' => $notes,
+        'download_url' => $downloadUrl,
+        'min_supported_code' => $minCode,
+        'sha256' => $sha256,
+        'size_bytes' => $sizeBytes,
+    ];
+    $verPath = __DIR__ . '/version.json';
+    $verTmp = __DIR__ . '/.version.json.tmp';
+    if (@file_put_contents($verTmp, json_encode($payload, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), LOCK_EX) === false) {
+        throw new RuntimeException('ذخیره version.json ناموفق بود (دسترسی نوشتن پوشه ' . basename(__DIR__) . ' را بررسی کنید).');
+    }
+    if (!apReplaceFile($verTmp, $verPath)) {
+        @unlink($verTmp);
+        throw new RuntimeException('جایگزینی فایل version.json ناموفق بود.');
+    }
+    return $payload;
+}
+
 webSessionStart();
 if (!isAdmin()) {
+    if ($isAjax) {
+        apJson(false, ['message' => 'نشست مدیریت منقضی شده است؛ صفحه را رفرش کرده و دوباره وارد شوید.'], 401);
+    }
     header('Location: amir.php');
     exit;
 }
@@ -19,10 +127,211 @@ $msg = '';
 $msgType = 'ok';
 $search = trim((string)($_GET['q'] ?? ''));
 
+$uploadMaxBytes = apIniBytes('upload_max_filesize');
+$postMaxBytes = apIniBytes('post_max_size');
+$dirWritable = is_writable(__DIR__);
+$maxApkBytes = 300 * 1024 * 1024;
+$apkPath = __DIR__ . '/Asamping.apk';
+
 try {
     $settings = apSettings();
     if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-        webRequireCsrf();
+        // Detect PHP silently dropping POST/FILES when Content-Length exceeds post_max_size
+        $contentLen = (int)($_SERVER['CONTENT_LENGTH'] ?? 0);
+        if (empty($_POST) && empty($_FILES) && $contentLen > 0) {
+            $sentMb = round($contentLen / 1048576, 2);
+            $postLimit = (string)(ini_get('post_max_size') ?: 'نامشخص');
+            $upLimit = (string)(ini_get('upload_max_filesize') ?: 'نامشخص');
+            $errMsg = "حجم ارسالی ({$sentMb} MB) بیشتر از محدودیت PHP هاست است (post_max_size: {$postLimit} / upload_max_filesize: {$upLimit}).";
+            if ($isAjax) {
+                apJson(false, ['message' => $errMsg], 413);
+            }
+            throw new RuntimeException($errMsg);
+        }
+
+        if ($isAjax) {
+            $csrfTok = (string)($_POST['csrf'] ?? ($_SERVER['HTTP_X_CSRF_TOKEN'] ?? ''));
+            if (empty($_SESSION['web_csrf']) || !hash_equals((string)$_SESSION['web_csrf'], $csrfTok)) {
+                apJson(false, ['message' => 'توکن امنیتی نامعتبر یا منقضی است؛ صفحه را رفرش کنید.'], 403);
+            }
+        } else {
+            webRequireCsrf();
+        }
+
+        $chunkAction = trim((string)($_POST['apk_chunk_action'] ?? ''));
+        if ($chunkAction !== '') {
+            @set_time_limit(180);
+            apCleanupOldChunks(__DIR__);
+
+            if ($chunkAction === 'init') {
+                $verName = trim((string)($_POST['rel_version'] ?? ''));
+                $verCode = (int)($_POST['rel_version_code'] ?? 0);
+                $fileName = trim((string)($_POST['file_name'] ?? ''));
+                $fileSize = (int)($_POST['file_size'] ?? 0);
+
+                if (!preg_match('/^[0-9A-Za-z._-]{1,32}$/', $verName)) {
+                    apJson(false, ['message' => 'شماره نسخه معتبر نیست (مثال: 0.4).'], 400);
+                }
+                if ($verCode < 1 || $verCode > 999999) {
+                    apJson(false, ['message' => 'کد نسخه (version_code) باید عددی بزرگ‌تر از صفر باشد.'], 400);
+                }
+                if (strtolower(pathinfo($fileName, PATHINFO_EXTENSION)) !== 'apk') {
+                    apJson(false, ['message' => 'فقط فایل با پسوند .apk مجاز است.'], 400);
+                }
+                if ($fileSize < 100 * 1024 || $fileSize > $maxApkBytes) {
+                    apJson(false, ['message' => 'حجم فایل APK نامعتبر است (باید بین ۱۰۰ کیلوبایت تا ۳۰۰ مگابایت باشد).'], 400);
+                }
+                if (!$dirWritable) {
+                    apJson(false, ['message' => 'پوشه ' . basename(__DIR__) . ' مجوز نوشتن ندارد (Permission باید 755 باشد).'], 500);
+                }
+                $freeBytes = @disk_free_space(__DIR__);
+                if (is_float($freeBytes) && $freeBytes > 0 && $freeBytes < ($fileSize + 10 * 1024 * 1024)) {
+                    $freeMb = round($freeBytes / 1048576, 1);
+                    apJson(false, ['message' => "فضای خالی هاست کافی نیست ({$freeMb} MB باقی‌مانده)."], 507);
+                }
+
+                $uploadId = bin2hex(random_bytes(16));
+                $partPath = __DIR__ . '/.apk_upload_' . $uploadId . '.part';
+                if (@file_put_contents($partPath, '') === false) {
+                    apJson(false, ['message' => 'امکان ساخت فایل موقت در پوشه ' . basename(__DIR__) . ' وجود ندارد.'], 500);
+                }
+                @chmod($partPath, 0600);
+
+                // Pick chunk size safely under both upload_max_filesize and post_max_size (default 1 MB)
+                $safeChunk = 1024 * 1024;
+                if ($uploadMaxBytes > 0) {
+                    $safeChunk = min($safeChunk, max(256 * 1024, (int)($uploadMaxBytes * 0.7)));
+                }
+                if ($postMaxBytes > 0) {
+                    $safeChunk = min($safeChunk, max(256 * 1024, (int)($postMaxBytes * 0.7)));
+                }
+                apJson(true, ['upload_id' => $uploadId, 'chunk_size' => $safeChunk]);
+            }
+
+            $uploadId = trim((string)($_POST['upload_id'] ?? ''));
+            if (!preg_match('/^[a-f0-9]{32}$/', $uploadId)) {
+                apJson(false, ['message' => 'شناسه آپلود نامعتبر است؛ دوباره تلاش کنید.'], 400);
+            }
+            $partPath = __DIR__ . '/.apk_upload_' . $uploadId . '.part';
+
+            if ($chunkAction === 'abort') {
+                if (is_file($partPath)) {
+                    @unlink($partPath);
+                }
+                apJson(true);
+            }
+
+            if ($chunkAction === 'part') {
+                if (!is_file($partPath)) {
+                    apJson(false, ['message' => 'فایل موقت آپلود یافت نشد (ممکن است منقضی شده باشد)؛ دوباره شروع کنید.'], 410);
+                }
+                $offset = (int)($_POST['offset'] ?? -1);
+                if ($offset < 0) {
+                    apJson(false, ['message' => 'آفست بخش ارسالی نامعتبر است.'], 400);
+                }
+                if (!isset($_FILES['chunk'])) {
+                    apJson(false, ['message' => 'بخش فایل توسط سرور دریافت نشد.'], 400);
+                }
+                $cf = $_FILES['chunk'];
+                $cErr = (int)($cf['error'] ?? UPLOAD_ERR_NO_FILE);
+                if ($cErr !== UPLOAD_ERR_OK) {
+                    apJson(false, ['message' => apUploadErrText($cErr)], 400);
+                }
+                $chunkTmp = (string)($cf['tmp_name'] ?? '');
+                if ($chunkTmp === '' || !is_uploaded_file($chunkTmp)) {
+                    apJson(false, ['message' => 'فایل موقت بخش نامعتبر است.'], 400);
+                }
+                $chunkData = @file_get_contents($chunkTmp);
+                if ($chunkData === false || $chunkData === '') {
+                    apJson(false, ['message' => 'خواندن داده بخش آپلود ناموفق بود.'], 500);
+                }
+                $chunkLen = strlen($chunkData);
+                clearstatcache(true, $partPath);
+                $curSize = (int)@filesize($partPath);
+                if ($curSize < $offset) {
+                    apJson(false, ['message' => 'ترتیب بخش‌های فایل به‌هم خورد؛ لطفاً دوباره آپلود کنید.'], 409);
+                }
+                if ($curSize >= $offset + $chunkLen) {
+                    apJson(true, ['received' => $curSize]);
+                }
+                if ($offset + $chunkLen > $maxApkBytes) {
+                    @unlink($partPath);
+                    apJson(false, ['message' => 'حجم فایل از سقف ۳۰۰ مگابایت بیشتر شد.'], 413);
+                }
+                $fp = @fopen($partPath, 'c+b');
+                if (!$fp) {
+                    apJson(false, ['message' => 'امکان باز کردن فایل موقت روی هاست نیست.'], 500);
+                }
+                flock($fp, LOCK_EX);
+                fseek($fp, $offset);
+                $written = 0;
+                while ($written < $chunkLen) {
+                    $n = @fwrite($fp, substr($chunkData, $written));
+                    if ($n === false || $n === 0) {
+                        flock($fp, LOCK_UN);
+                        fclose($fp);
+                        apJson(false, ['message' => 'نوشتن بخش فایل روی دیسک ناموفق بود (فضای هاست را بررسی کنید).'], 500);
+                    }
+                    $written += $n;
+                }
+                fflush($fp);
+                flock($fp, LOCK_UN);
+                fclose($fp);
+                clearstatcache(true, $partPath);
+                apJson(true, ['received' => (int)@filesize($partPath)]);
+            }
+
+            if ($chunkAction === 'finish') {
+                if (!is_file($partPath)) {
+                    apJson(false, ['message' => 'فایل نهایی موقت یافت نشد.'], 410);
+                }
+                $expectedSize = (int)($_POST['file_size'] ?? 0);
+                clearstatcache(true, $partPath);
+                $actualSize = (int)@filesize($partPath);
+                if ($expectedSize > 0 && $actualSize !== $expectedSize) {
+                    @unlink($partPath);
+                    apJson(false, ['message' => "اندازه فایل ذخیره شده ({$actualSize}) با فایل اصلی ({$expectedSize}) برابر نیست."], 400);
+                }
+                $fh = @fopen($partPath, 'rb');
+                $magic = $fh ? @fread($fh, 4) : '';
+                if ($fh) {
+                    fclose($fh);
+                }
+                if (strlen((string)$magic) !== 4 || $magic[0] !== "\x50" || $magic[1] !== "\x4B") {
+                    @unlink($partPath);
+                    apJson(false, ['message' => 'فایل آپلودشده یک APK/ZIP معتبر نیست.'], 400);
+                }
+                $verName = trim((string)($_POST['rel_version'] ?? ''));
+                $verCode = (int)($_POST['rel_version_code'] ?? 0);
+                $minCode = (int)($_POST['rel_min_code'] ?? 1);
+                $notes = trim((string)($_POST['rel_notes'] ?? ''));
+                if (!preg_match('/^[0-9A-Za-z._-]{1,32}$/', $verName)) {
+                    @unlink($partPath);
+                    apJson(false, ['message' => 'شماره نسخه معتبر نیست (مثال: 0.4).'], 400);
+                }
+                if ($verCode < 1 || $verCode > 999999) {
+                    @unlink($partPath);
+                    apJson(false, ['message' => 'کد نسخه (version_code) باید عددی بزرگ‌تر از صفر باشد.'], 400);
+                }
+                if ($minCode < 1 || $minCode > $verCode) {
+                    $minCode = 1;
+                }
+                if (mb_strlen($notes) > 600) {
+                    $notes = mb_substr($notes, 0, 600);
+                }
+                if (!apReplaceFile($partPath, $apkPath)) {
+                    @unlink($partPath);
+                    apJson(false, ['message' => 'جایگزینی فایل Asamping.apk انجام نشد (دسترسی فایل/پوشه را بررسی کنید).'], 500);
+                }
+                $payload = apWriteRelease($verName, $verCode, $minCode, $notes, $apkPath);
+                $sizeMb = round((float)$payload['size_bytes'] / 1048576, 2);
+                $doneMsg = "نسخه {$verName} (کد {$verCode}) با حجم {$sizeMb} MB با موفقیت آپلود و منتشر شد.";
+                apJson(true, ['message' => $doneMsg, 'version' => $verName, 'version_code' => $verCode, 'size_mb' => $sizeMb]);
+            }
+
+            apJson(false, ['message' => 'عملیات آپلود نامعتبر است.'], 400);
+        }
+
         if (isset($_POST['revoke'])) {
             $st = db()->prepare('UPDATE ap_purchase_devices SET revoked_at = NOW() WHERE id = ?');
             $st->execute([(int)$_POST['revoke']]);
@@ -50,14 +359,11 @@ try {
                 $notes = mb_substr($notes, 0, 600);
             }
 
-            $apkPath = __DIR__ . '/Asamping.apk';
-            $sha256 = '';
-            $sizeBytes = 0;
-
             if (isset($_FILES['apk_file']) && (int)($_FILES['apk_file']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE) {
                 $f = $_FILES['apk_file'];
-                if ((int)$f['error'] !== UPLOAD_ERR_OK) {
-                    throw new RuntimeException('آپلود فایل APK ناموفق بود (محدودیت حجم PHP هاست را بررسی کنید).');
+                $fErr = (int)($f['error'] ?? UPLOAD_ERR_NO_FILE);
+                if ($fErr !== UPLOAD_ERR_OK) {
+                    throw new RuntimeException(apUploadErrText($fErr));
                 }
                 $origName = (string)($f['name'] ?? '');
                 if (strtolower(pathinfo($origName, PATHINFO_EXTENSION)) !== 'apk') {
@@ -65,7 +371,7 @@ try {
                 }
                 $tmpUpload = (string)$f['tmp_name'];
                 $fSize = (int)@filesize($tmpUpload);
-                if ($fSize < 100 * 1024 || $fSize > 180 * 1024 * 1024) {
+                if ($fSize < 100 * 1024 || $fSize > $maxApkBytes) {
                     throw new RuntimeException('حجم فایل APK نامعتبر است.');
                 }
                 $fh = @fopen($tmpUpload, 'rb');
@@ -79,47 +385,18 @@ try {
 
                 $staging = __DIR__ . '/.Asamping.apk.tmp';
                 if (!@move_uploaded_file($tmpUpload, $staging)) {
-                    throw new RuntimeException('امکان ذخیره فایل روی هاست وجود ندارد (دسترسی پوشه را بررسی کنید).');
+                    throw new RuntimeException('امکان ذخیره فایل روی هاست وجود ندارد (دسترسی نوشتن پوشه ' . basename(__DIR__) . ' را بررسی کنید).');
                 }
-                @chmod($staging, 0644);
-                if (!@rename($staging, $apkPath)) {
+                if (!apReplaceFile($staging, $apkPath)) {
                     @unlink($staging);
                     throw new RuntimeException('جایگزینی فایل Asamping.apk انجام نشد.');
                 }
-                $sha256 = (string)hash_file('sha256', $apkPath);
-                $sizeBytes = (int)@filesize($apkPath);
-            } elseif (is_file($apkPath)) {
-                $sha256 = (string)hash_file('sha256', $apkPath);
-                $sizeBytes = (int)@filesize($apkPath);
             }
 
-            $hostRaw = preg_replace('/[^a-zA-Z0-9.-]/', '', (string)($_SERVER['HTTP_HOST'] ?? 'asamping.ir'));
-            $dirRaw = rtrim(str_replace('\\', '/', dirname((string)($_SERVER['SCRIPT_NAME'] ?? '/asamping/app_admin.php'))), '/');
-            $downloadUrl = 'https://' . ($hostRaw !== '' ? $hostRaw : 'asamping.ir') . $dirRaw . '/Asamping.apk';
-
-            $payload = [
-                'name' => 'AsamPing',
-                'version' => $verName,
-                'version_code' => $verCode,
-                'build_date' => gmdate('Y-m-d'),
-                'notes' => $notes,
-                'download_url' => $downloadUrl,
-                'min_supported_code' => $minCode,
-                'sha256' => $sha256,
-                'size_bytes' => $sizeBytes,
-            ];
-            $verPath = __DIR__ . '/version.json';
-            $verTmp = __DIR__ . '/.version.json.tmp';
-            if (@file_put_contents($verTmp, json_encode($payload, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), LOCK_EX) === false) {
-                throw new RuntimeException('ذخیره version.json ناموفق بود.');
-            }
-            @chmod($verTmp, 0644);
-            @rename($verTmp, $verPath);
+            apWriteRelease($verName, $verCode, $minCode, $notes, $apkPath);
             $msg = 'نسخه ' . $verName . ' (کد ' . $verCode . ') با موفقیت ثبت شد و برای کاربران داخل اپ فعال است.';
-            if (strtolower((string)($_SERVER['HTTP_X_REQUESTED_WITH'] ?? '')) === 'xmlhttprequest') {
-                header('Content-Type: application/json; charset=utf-8');
-                echo json_encode(['ok' => true, 'message' => $msg, 'version' => $verName, 'version_code' => $verCode], JSON_UNESCAPED_UNICODE);
-                exit;
+            if ($isAjax) {
+                apJson(true, ['message' => $msg, 'version' => $verName, 'version_code' => $verCode]);
             }
         } else {
             $host = strtolower(trim((string)($_POST['host'] ?? '')));
@@ -151,23 +428,17 @@ try {
     }
     $msgType = 'err';
     $msg = $re->getMessage();
-    if (strtolower((string)($_SERVER['HTTP_X_REQUESTED_WITH'] ?? '')) === 'xmlhttprequest') {
-        http_response_code(400);
-        header('Content-Type: application/json; charset=utf-8');
-        echo json_encode(['ok' => false, 'message' => $msg], JSON_UNESCAPED_UNICODE);
-        exit;
+    if ($isAjax) {
+        apJson(false, ['message' => $msg], 400);
     }
 } catch (Throwable $e) {
     if (isset($pdo) && $pdo->inTransaction()) {
         $pdo->rollBack();
     }
     $msgType = 'err';
-    $msg = 'عملیات انجام نشد. جدول‌ها، دامنه و مجوز کلید پنل را بررسی کنید.';
-    if (strtolower((string)($_SERVER['HTTP_X_REQUESTED_WITH'] ?? '')) === 'xmlhttprequest') {
-        http_response_code(500);
-        header('Content-Type: application/json; charset=utf-8');
-        echo json_encode(['ok' => false, 'message' => $msg], JSON_UNESCAPED_UNICODE);
-        exit;
+    $msg = 'عملیات انجام نشد: ' . $e->getMessage();
+    if ($isAjax) {
+        apJson(false, ['message' => $msg], 500);
     }
 }
 
@@ -316,6 +587,7 @@ try {
   <header>
     <div class="brand"><div class="mark">A</div><span>مدیریت AsamPing</span></div>
     <nav class="nav">
+      <a href="free_admin.php">بخش رایگان</a>
       <a href="feature_admin.php">مدیریت امکانات</a>
       <a href="messages47.php">پیام‌های داخل اپ</a>
       <a href="unlimited_admin.php">پلن چندکاربره</a>
@@ -367,6 +639,12 @@ try {
       <label>فایل APK جدید (اختیاری اگر فقط متن/شماره نسخه را ویرایش می‌کنید)
         <input id="apkFileInput" name="apk_file" type="file" accept=".apk,application/vnd.android.package-archive">
       </label>
+      <p style="font-size:11.5px;margin-top:-6px;color:var(--muted)">
+        آپلود هوشمند تکه‌ای فعال است (محدودیت PHP هاست را دور می‌زند) ·
+        پوشه <b dir="ltr"><?=e(basename(__DIR__))?>/</b>:
+        <b style="color:<?= $dirWritable ? 'var(--ok)' : 'var(--err)' ?>"><?= $dirWritable ? 'قابل نوشتن ✓' : 'مجوز نوشتن ندارد!' ?></b> ·
+        سقف تک‌فایل هاست: <b dir="ltr"><?=e((string)ini_get('upload_max_filesize'))?> / <?=e((string)ini_get('post_max_size'))?></b>
+      </p>
       <div id="uploadProgressBox" style="display:none;margin:12px 0 14px;padding:12px 14px;border-radius:14px;background:#0b071e;border:1px solid rgba(34,211,238,.45)">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:13px;margin-bottom:8px;flex-wrap:wrap">
           <span id="uploadStatusText" style="color:var(--cyan);font-weight:700">در حال آماده‌سازی آپلود...</span>
@@ -390,6 +668,7 @@ try {
     (function(){
       var form = document.getElementById('releaseUploadForm');
       if (!form || !window.XMLHttpRequest || !window.FormData) return;
+      var fileInput = document.getElementById('apkFileInput');
       var box = document.getElementById('uploadProgressBox');
       var bar = document.getElementById('uploadProgressBar');
       var pctEl = document.getElementById('uploadPercentText');
@@ -398,79 +677,202 @@ try {
       var speedEl = document.getElementById('uploadSpeedText');
       var btn = document.getElementById('uploadSubmitBtn');
       var resEl = document.getElementById('uploadResultMsg');
+      var origBtn = btn.textContent;
+      var csrfVal = (form.querySelector('input[name="csrf"]') || {}).value || '';
+
       function fmtMb(b) { return (b / 1048576).toFixed(2) + ' MB'; }
-      form.addEventListener('submit', function(ev){
+      function setBusy(busy) {
+        btn.disabled = busy;
+        btn.textContent = busy ? 'در حال آپلود...' : origBtn;
+      }
+      function showError(title, msg) {
+        setBusy(false);
+        stEl.textContent = title;
+        stEl.style.color = '#FB7185';
+        resEl.className = 'alert alert-err';
+        resEl.textContent = msg;
+        resEl.style.display = 'block';
+      }
+      function showOk(msg) {
+        setBusy(false);
+        bar.style.width = '100%';
+        pctEl.textContent = '100%';
+        stEl.textContent = '✓ آپلود با موفقیت انجام شد!';
+        stEl.style.color = '#34D399';
+        resEl.className = 'alert alert-ok';
+        resEl.textContent = msg;
+        resEl.style.display = 'block';
+        setTimeout(function(){ window.location.reload(); }, 1500);
+      }
+      function postForm(fd, onProgress) {
+        return new Promise(function(resolve, reject){
+          var xhr = new XMLHttpRequest();
+          xhr.open('POST', window.location.href, true);
+          xhr.setRequestHeader('X-Requested-With', 'XMLHttpRequest');
+          if (csrfVal) xhr.setRequestHeader('X-CSRF-Token', csrfVal);
+          if (onProgress) {
+            xhr.upload.addEventListener('progress', onProgress);
+          }
+          xhr.addEventListener('load', function(){
+            var txt = xhr.responseText || '';
+            var data = null;
+            try { data = JSON.parse(txt); } catch (e) {}
+            if (xhr.status >= 200 && xhr.status < 300 && data && data.ok) {
+              resolve(data);
+              return;
+            }
+            if (data && data.message) {
+              var err = new Error(data.message);
+              err.httpStatus = xhr.status;
+              reject(err);
+              return;
+            }
+            var snippet = txt.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 180);
+            var err2 = new Error('پاسخ نامعتبر از سرور (HTTP ' + xhr.status + ')' + (snippet ? ': ' + snippet : ''));
+            err2.httpStatus = xhr.status;
+            reject(err2);
+          });
+          xhr.addEventListener('error', function(){
+            var err = new Error('ارتباط با سرور قطع شد؛ اینترنت خود را بررسی کنید.');
+            err.retryable = true;
+            reject(err);
+          });
+          xhr.addEventListener('timeout', function(){
+            var err = new Error('زمان پاسخ سرور به پایان رسید.');
+            err.retryable = true;
+            reject(err);
+          });
+          xhr.timeout = 120000;
+          xhr.send(fd);
+        });
+      }
+
+      form.addEventListener('submit', async function(ev){
         ev.preventDefault();
-        var fd = new FormData(form);
-        var xhr = new XMLHttpRequest();
-        var start = Date.now();
+        var file = fileInput && fileInput.files && fileInput.files[0] ? fileInput.files[0] : null;
+        var ver = (form.querySelector('input[name="rel_version"]') || {}).value || '';
+        var verCode = (form.querySelector('input[name="rel_version_code"]') || {}).value || '';
+        var minCode = (form.querySelector('input[name="rel_min_code"]') || {}).value || '1';
+        var notes = (form.querySelector('textarea[name="rel_notes"]') || {}).value || '';
+
         box.style.display = 'block';
         resEl.style.display = 'none';
         bar.style.width = '0%';
         pctEl.textContent = '0%';
-        stEl.textContent = 'در حال آپلود فایل...';
         stEl.style.color = '#22D3EE';
-        bytesEl.textContent = '0 MB / ...';
+        bytesEl.textContent = '0 MB / 0 MB';
         speedEl.textContent = '—';
-        btn.disabled = true;
-        var origBtn = btn.textContent;
-        btn.textContent = 'در حال آپلود...';
-        xhr.open('POST', window.location.href, true);
-        xhr.setRequestHeader('X-Requested-With', 'XMLHttpRequest');
-        xhr.upload.addEventListener('progress', function(e){
-          if (!e.lengthComputable) return;
-          var pct = Math.min(100, Math.round((e.loaded / e.total) * 100));
-          bar.style.width = pct + '%';
-          pctEl.textContent = pct + '%';
-          bytesEl.textContent = fmtMb(e.loaded) + ' / ' + fmtMb(e.total);
-          var elapsed = Math.max(0.2, (Date.now() - start) / 1000);
-          var mbps = (e.loaded / 1048576) / elapsed;
-          speedEl.textContent = mbps.toFixed(2) + ' MB/s';
-          if (pct >= 100) {
-            stEl.textContent = 'آپلود تمام شد؛ در حال پردازش و ذخیره روی سرور...';
-          } else {
-            stEl.textContent = 'در حال آپلود فایل... (' + pct + '%)';
-          }
-        });
-        xhr.addEventListener('load', function(){
-          btn.disabled = false;
-          btn.textContent = origBtn;
+        setBusy(true);
+
+        // Metadata-only update (no APK selected)
+        if (!file) {
+          stEl.textContent = 'در حال ذخیره اطلاعات نسخه...';
           try {
-            var data = JSON.parse(xhr.responseText);
-            if (xhr.status >= 200 && xhr.status < 300 && data && data.ok) {
-              bar.style.width = '100%';
-              pctEl.textContent = '100%';
-              stEl.textContent = '✓ آپلود با موفقیت انجام شد!';
-              stEl.style.color = '#34D399';
-              resEl.className = 'alert alert-ok';
-              resEl.textContent = data.message || 'بروزرسانی با موفقیت ثبت شد.';
-              resEl.style.display = 'block';
-              setTimeout(function(){ window.location.reload(); }, 1500);
-              return;
-            }
-            stEl.textContent = 'خطا در آپلود';
-            stEl.style.color = '#FB7185';
-            resEl.className = 'alert alert-err';
-            resEl.textContent = (data && data.message) ? data.message : 'آپلود ناموفق بود.';
-            resEl.style.display = 'block';
-          } catch (err) {
-            stEl.textContent = 'خطا در پاسخ سرور';
-            stEl.style.color = '#FB7185';
-            resEl.className = 'alert alert-err';
-            resEl.textContent = 'آپلود انجام نشد (ممکن است محدودیت حجم PHP هاست کمتر از حجم APK باشد).';
-            resEl.style.display = 'block';
+            var metaFd = new FormData(form);
+            var metaRes = await postForm(metaFd);
+            showOk(metaRes.message || 'اطلاعات نسخه ذخیره شد.');
+          } catch (e) {
+            showError('خطا در ذخیره نسخه', e.message || 'ذخیره اطلاعات ناموفق بود.');
           }
-        });
-        xhr.addEventListener('error', function(){
-          btn.disabled = false;
-          btn.textContent = origBtn;
-          stEl.textContent = 'خطای اتصال به سرور';
-          stEl.style.color = '#FB7185';
-          resEl.className = 'alert alert-err';
-          resEl.textContent = 'ارتباط با سرور قطع شد؛ اینترنت و حجم فایل را بررسی کنید.';
-          resEl.style.display = 'block';
-        });
-        xhr.send(fd);
+          return;
+        }
+
+        if (!/\.apk$/i.test(file.name)) {
+          showError('فرمت فایل نامعتبر', 'فقط فایل با پسوند .apk مجاز است.');
+          return;
+        }
+        if (typeof file.slice !== 'function') {
+          showError('مرورگر قدیمی است', 'لطفاً از مرورگر به‌روز استفاده کنید.');
+          return;
+        }
+
+        var uploadId = '';
+        var start = Date.now();
+        try {
+          stEl.textContent = 'در حال آماده‌سازی آپلود تکه‌ای...';
+          bytesEl.textContent = '0 MB / ' + fmtMb(file.size);
+          var initFd = new FormData();
+          initFd.append('csrf', csrfVal);
+          initFd.append('apk_chunk_action', 'init');
+          initFd.append('rel_version', ver);
+          initFd.append('rel_version_code', verCode);
+          initFd.append('file_name', file.name);
+          initFd.append('file_size', String(file.size));
+          var initRes = await postForm(initFd);
+          uploadId = initRes.upload_id;
+          var chunkSize = Math.max(262144, parseInt(initRes.chunk_size, 10) || 1048576);
+          var totalChunks = Math.ceil(file.size / chunkSize);
+
+          var offset = 0;
+          var chunkIndex = 0;
+          while (offset < file.size) {
+            chunkIndex++;
+            var end = Math.min(file.size, offset + chunkSize);
+            var blob = file.slice(offset, end);
+            var attempt = 0;
+            var uploaded = false;
+            while (!uploaded) {
+              attempt++;
+              try {
+                var partFd = new FormData();
+                partFd.append('csrf', csrfVal);
+                partFd.append('apk_chunk_action', 'part');
+                partFd.append('upload_id', uploadId);
+                partFd.append('offset', String(offset));
+                partFd.append('chunk', blob, 'part.bin');
+                await postForm(partFd, function(e){
+                  if (!e.lengthComputable) return;
+                  var cur = Math.min(file.size, offset + Math.min(e.loaded, blob.size));
+                  var pct = Math.min(99, Math.round((cur / file.size) * 100));
+                  bar.style.width = pct + '%';
+                  pctEl.textContent = pct + '%';
+                  bytesEl.textContent = fmtMb(cur) + ' / ' + fmtMb(file.size);
+                  var elapsed = Math.max(0.2, (Date.now() - start) / 1000);
+                  speedEl.textContent = ((cur / 1048576) / elapsed).toFixed(2) + ' MB/s';
+                  stEl.textContent = 'در حال آپلود بخش ' + chunkIndex + ' از ' + totalChunks + '... (' + pct + '%)';
+                });
+                uploaded = true;
+              } catch (partErr) {
+                var canRetry = partErr.retryable || (partErr.httpStatus >= 500 && partErr.httpStatus < 600);
+                if (canRetry && attempt < 3) {
+                  stEl.textContent = 'تلاش مجدد بخش ' + chunkIndex + ' (' + attempt + '/3)...';
+                  await new Promise(function(r){ setTimeout(r, 1200 * attempt); });
+                  continue;
+                }
+                throw partErr;
+              }
+            }
+            offset = end;
+            var donePct = Math.min(99, Math.round((offset / file.size) * 100));
+            bar.style.width = donePct + '%';
+            pctEl.textContent = donePct + '%';
+            bytesEl.textContent = fmtMb(offset) + ' / ' + fmtMb(file.size);
+          }
+
+          stEl.textContent = 'آپلود کامل شد؛ در حال بررسی سلامت فایل و ثبت نسخه...';
+          var finFd = new FormData();
+          finFd.append('csrf', csrfVal);
+          finFd.append('apk_chunk_action', 'finish');
+          finFd.append('upload_id', uploadId);
+          finFd.append('file_size', String(file.size));
+          finFd.append('rel_version', ver);
+          finFd.append('rel_version_code', verCode);
+          finFd.append('rel_min_code', minCode);
+          finFd.append('rel_notes', notes);
+          var finRes = await postForm(finFd);
+          showOk(finRes.message || 'نسخه جدید با موفقیت آپلود و منتشر شد.');
+        } catch (err) {
+          if (uploadId) {
+            try {
+              var ab = new FormData();
+              ab.append('csrf', csrfVal);
+              ab.append('apk_chunk_action', 'abort');
+              ab.append('upload_id', uploadId);
+              postForm(ab).catch(function(){});
+            } catch (ignored) {}
+          }
+          showError('خطا در آپلود', err.message || 'آپلود ناموفق بود.');
+        }
       });
     })();
     </script>

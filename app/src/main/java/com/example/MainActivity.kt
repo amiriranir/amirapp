@@ -226,11 +226,13 @@ class MainActivity : ComponentActivity() {
                                         val statusColor = when {
                                             connected -> AsamConnected
                                             state.isAuthenticated -> AsamGold
+                                            state.isFreeMode -> AsamCyanFree
                                             else -> AsamTextSecondary
                                         }
                                         val statusLabel = when {
                                             connected -> if (state.strings.isRtl) "متصل به تونل امن" else "Connected"
                                             state.isAuthenticated -> if (state.strings.isRtl) "اشتراک فعال · آماده اتصال" else "Active Plan · Ready"
+                                            state.isFreeMode -> if (state.strings.isRtl) "حالت رایگان · آماده اتصال" else "Free Mode · Ready"
                                             else -> if (state.strings.isRtl) "اشتراک فعال نشده است" else "Not Activated"
                                         }
                                         Row(
@@ -282,6 +284,19 @@ class MainActivity : ComponentActivity() {
                                             onClick = {
                                                 scope.launch { drawerState.close() }
                                                 viewModel.navigateTo(AppRoute.ACCESS_SELECTION)
+                                            },
+                                        )
+                                    }
+                                    if (state.isFreeMode && !state.isAuthenticated) {
+                                        DrawerMenuRow(
+                                            title = if (state.strings.isRtl) "خروج از حالت رایگان" else "Exit Free Mode",
+                                            subtitle = if (state.strings.isRtl) "قطع اتصال و بازگشت" else "Disconnect and go back",
+                                            icon = Icons.Rounded.Logout,
+                                            accent = AsamCyanFree,
+                                            selected = false,
+                                            onClick = {
+                                                scope.launch { drawerState.close() }
+                                                viewModel.exitFreeMode()
                                             },
                                         )
                                     }
@@ -395,7 +410,7 @@ class MainActivity : ComponentActivity() {
                                         onNoticeClick = { viewModel.showNoticeDialog(true) },
                                         onPowerClick = { handlePowerToggle() },
                                         onSelectServerClick = {
-                                            if (state.isAuthenticated) viewModel.navigateTo(AppRoute.DIAGNOSTICS)
+                                            if (state.isAuthenticated || state.isFreeMode) viewModel.navigateTo(AppRoute.DIAGNOSTICS)
                                             else viewModel.navigateTo(AppRoute.ACCESS_SELECTION)
                                         },
                                         onDiagnosticsClick = { viewModel.navigateTo(AppRoute.DIAGNOSTICS) },
@@ -404,7 +419,7 @@ class MainActivity : ComponentActivity() {
                                         state = state,
                                         onBack = { viewModel.navigateBack() },
                                         onSelectPremium = { viewModel.navigateTo(AppRoute.ACTIVATION) },
-                                        onSelectFree = { viewModel.showFreeAccessUnavailable() },
+                                        onSelectFree = { viewModel.enterFreeMode() },
                                     )
                                     AppRoute.ACTIVATION -> ActivationScreen(
                                         state = state,
@@ -658,17 +673,14 @@ class MainActivity : ComponentActivity() {
                         )
                     }
 
-                    // In-app Update dialog
+                    // In-app Update dialog (Google Play compliant)
                     if (state.showUpdateDialog) {
                         val upd = state.updateState
                         val info = upd.info
-                        val progressMb = String.format(java.util.Locale.US, "%.1f", upd.downloadedBytes / 1_048_576.0)
-                        val totalMb = if (upd.totalBytes > 0L) String.format(java.util.Locale.US, "%.1f", upd.totalBytes / 1_048_576.0) else null
-                        val hasApkReady = upd.downloadedApkPath != null && java.io.File(upd.downloadedApkPath).exists()
 
                         AlertDialog(
                             onDismissRequest = {
-                                if (!upd.forceUpdate && !upd.downloading) viewModel.dismissUpdateDialog()
+                                if (!upd.forceUpdate) viewModel.dismissUpdateDialog()
                             },
                             containerColor = AsamCardBg,
                             titleContentColor = AsamTextPrimary,
@@ -700,46 +712,6 @@ class MainActivity : ComponentActivity() {
                                                     modifier = Modifier.size(22.dp),
                                                 )
                                                 Text(state.strings.updateChecking, color = AsamTextPrimary)
-                                            }
-                                        }
-                                        upd.downloading -> {
-                                            Text(
-                                                text = state.strings.updateDownloading,
-                                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                                color = AsamCyanFree,
-                                            )
-                                            if (upd.totalBytes > 0L) {
-                                                LinearProgressIndicator(
-                                                    progress = { upd.downloadFraction },
-                                                    modifier = Modifier
-                                                        .fillMaxWidth()
-                                                        .height(8.dp)
-                                                        .clip(RoundedCornerShape(50)),
-                                                    color = AsamCyanFree,
-                                                    trackColor = AsamPurpleDeep.copy(alpha = 0.65f),
-                                                )
-                                                Text(
-                                                    text = "$progressMb / $totalMb MB  (${(upd.downloadFraction * 100).toInt()}%)",
-                                                    style = MaterialTheme.typography.labelMedium.copy(
-                                                        fontFamily = JetBrainsMonoFamily,
-                                                        fontWeight = FontWeight.Bold,
-                                                    ),
-                                                    color = AsamTextPrimary,
-                                                )
-                                            } else {
-                                                LinearProgressIndicator(
-                                                    modifier = Modifier
-                                                        .fillMaxWidth()
-                                                        .height(8.dp)
-                                                        .clip(RoundedCornerShape(50)),
-                                                    color = AsamCyanFree,
-                                                    trackColor = AsamPurpleDeep.copy(alpha = 0.65f),
-                                                )
-                                                Text(
-                                                    text = "$progressMb MB",
-                                                    style = MaterialTheme.typography.labelMedium.copy(fontFamily = JetBrainsMonoFamily),
-                                                    color = AsamTextPrimary,
-                                                )
                                             }
                                         }
                                         upd.updateAvailable && info != null -> {
@@ -788,20 +760,8 @@ class MainActivity : ComponentActivity() {
                                                     color = AsamTextPrimary,
                                                 )
                                             }
-                                            if (upd.needsInstallPermission) {
-                                                Text(
-                                                    text = state.strings.updatePermissionHint,
-                                                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
-                                                    color = AsamGold,
-                                                )
-                                            }
                                             if (upd.error != null) {
                                                 Text(upd.error, style = MaterialTheme.typography.bodySmall, color = AsamError)
-                                                TextButton(
-                                                    onClick = { openExternalHttps(this@MainActivity, info.downloadUrl) },
-                                                ) {
-                                                    Text(state.strings.updateBrowserFallback, color = AsamPurpleBright)
-                                                }
                                             }
                                         }
                                         upd.error != null -> {
@@ -819,34 +779,19 @@ class MainActivity : ComponentActivity() {
                                 }
                             },
                             dismissButton = {
-                                when {
-                                    upd.downloading -> {
-                                        TextButton(onClick = { viewModel.cancelAppUpdateDownload() }) {
-                                            Text(state.strings.cancel, color = AsamError)
-                                        }
-                                    }
-                                    !upd.forceUpdate -> {
-                                        TextButton(onClick = { viewModel.dismissUpdateDialog() }) {
-                                            Text(state.strings.cancel, color = AsamTextSecondary)
-                                        }
+                                if (!upd.forceUpdate) {
+                                    TextButton(onClick = { viewModel.dismissUpdateDialog() }) {
+                                        Text(state.strings.cancel, color = AsamTextSecondary)
                                     }
                                 }
                             },
                             confirmButton = {
                                 when {
-                                    upd.checking || upd.downloading -> Unit
-                                    hasApkReady && upd.updateAvailable -> {
-                                        TextButton(
-                                            onClick = { viewModel.installDownloadedUpdate() },
-                                            modifier = Modifier.testTag("update_install_button"),
-                                        ) {
-                                            Text(state.strings.updateInstallButton, color = AsamConnected, fontWeight = FontWeight.Bold)
-                                        }
-                                    }
+                                    upd.checking -> Unit
                                     upd.updateAvailable && info != null -> {
                                         TextButton(
-                                            onClick = { viewModel.startAppUpdateDownload() },
-                                            modifier = Modifier.testTag("update_download_button"),
+                                            onClick = { openGooglePlayListing(this@MainActivity) },
+                                            modifier = Modifier.testTag("update_play_store_button"),
                                         ) {
                                             Text(state.strings.updateDownloadButton, color = AsamCyanFree, fontWeight = FontWeight.Bold)
                                         }
@@ -897,7 +842,7 @@ class MainActivity : ComponentActivity() {
             viewModel.stopVpn()
             return
         }
-        if (!state.isAuthenticated) {
+        if (!state.isAuthenticated && !state.isFreeMode) {
             viewModel.navigateTo(AppRoute.ACCESS_SELECTION)
             return
         }
@@ -937,6 +882,18 @@ class MainActivity : ComponentActivity() {
                 )
             }
             context.startActivity(intent)
+        }
+    }
+
+    private fun openGooglePlayListing(context: Context) {
+        val pkg = context.packageName
+        val marketIntent = Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=$pkg")).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        runCatching {
+            context.startActivity(marketIntent)
+        }.onFailure {
+            openExternalHttps(context, "https://play.google.com/store/apps/details?id=$pkg")
         }
     }
 }

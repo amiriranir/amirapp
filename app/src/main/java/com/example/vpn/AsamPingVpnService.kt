@@ -312,8 +312,8 @@ class AsamPingVpnService : VpnService() {
     }
 
     companion object {
-        const val ACTION_START = "org.asamping.pro.action.START_VPN"
-        const val ACTION_STOP = "org.asamping.pro.action.STOP_VPN"
+        const val ACTION_START = "org.asamping.app.action.START_VPN"
+        const val ACTION_STOP = "org.asamping.app.action.STOP_VPN"
         const val EXTRA_XRAY_JSON = "extra_xray_json"
         const val EXTRA_SERVER_ID = "extra_server_id"
         const val EXTRA_SERVER_LABEL = "extra_server_label"

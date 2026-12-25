@@ -353,6 +353,62 @@ class AsamPingApiClient {
         }
     }
 
+    suspend fun fetchFreeStatus(): ApiResult<FreeTierStatus> {
+        return when (val res = postJson("free_status", JSONObject(), token = null)) {
+            is ApiResult.Success -> {
+                val json = res.data
+                ApiResult.Success(
+                    FreeTierStatus(
+                        checked = true,
+                        enabled = json.optBoolean("enabled", false),
+                        title = json.optString("title", "").trim(),
+                        notice = json.optString("notice", "").trim(),
+                        disabledMessage = json.optString("disabled_msg", "").trim(),
+                        serverCount = json.optInt("server_count", 0).coerceAtLeast(0),
+                    ),
+                )
+            }
+            is ApiResult.Unauthorized -> res
+            is ApiResult.IncompatibleConfig -> res
+            is ApiResult.ServerError -> res
+            is ApiResult.NetworkError -> res
+            is ApiResult.InvalidResponse -> res
+        }
+    }
+
+    suspend fun fetchFreeLinks(): ApiResult<FreeConnectResponse> {
+        return when (val res = postJson("free_connect", JSONObject(), token = null)) {
+            is ApiResult.Success -> {
+                val json = res.data
+                if (!json.optBoolean("ok", false)) {
+                    ApiResult.ServerError(
+                        200,
+                        json.optString("message").ifBlank { json.optString("error").ifBlank { null } },
+                    )
+                } else {
+                    val notice = json.optString("notice", "").trim()
+                    val linksArray: JSONArray = json.optJSONArray("links") ?: JSONArray()
+                    val links = buildList {
+                        for (i in 0 until linksArray.length()) {
+                            val link = linksArray.optString(i, "").trim()
+                            if (link.startsWith("vless://", ignoreCase = true) ||
+                                link.startsWith("vmess://", ignoreCase = true)
+                            ) {
+                                add(link)
+                            }
+                        }
+                    }
+                    ApiResult.Success(FreeConnectResponse(notice = notice, links = links))
+                }
+            }
+            is ApiResult.Unauthorized -> res
+            is ApiResult.IncompatibleConfig -> res
+            is ApiResult.ServerError -> res
+            is ApiResult.NetworkError -> res
+            is ApiResult.InvalidResponse -> res
+        }
+    }
+
     private suspend fun postJson(
         action: String,
         payload: JSONObject,

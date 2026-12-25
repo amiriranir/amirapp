@@ -141,10 +141,10 @@ fun AccessSelectionScreen(
                     }
                 }
 
-                if (!state.isAuthenticated) {
+                if (!state.isAuthenticated && state.freeStatus.enabled) {
                     Spacer(modifier = Modifier.height(20.dp))
 
-                    // Free Subscription Card (hidden once user activates a Premium code)
+                    // Free Subscription Card (shown only when enabled by admin in free_admin.php)
                     GlassCard(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -158,7 +158,7 @@ fun AccessSelectionScreen(
                         borderColor = AsamBorderCyan,
                         backgroundColor = Color.Transparent,
                         cornerRadius = 22.dp,
-                        onClick = onSelectFree,
+                        onClick = { if (!state.isLoadingFree) onSelectFree() },
                     ) {
                         Row(
                             modifier = Modifier
@@ -191,13 +191,17 @@ fun AccessSelectionScreen(
                             Spacer(modifier = Modifier.width(14.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = strings.freeTitle,
+                                    text = state.freeStatus.title.ifBlank { strings.freeTitle },
                                     style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                                     color = AsamTextPrimary,
                                 )
                                 Spacer(modifier = Modifier.height(4.dp))
                                 Text(
-                                    text = strings.freeDesc,
+                                    text = if (state.isLoadingFree) {
+                                        if (strings.isRtl) "در حال دریافت سرورهای رایگان…" else "Loading free servers…"
+                                    } else {
+                                        strings.freeDesc
+                                    },
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = AsamTextSecondary,
                                 )

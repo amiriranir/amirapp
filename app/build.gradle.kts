@@ -13,7 +13,7 @@ android {
   compileSdk { version = release(37) { minorApiLevel = 0 } }
 
   defaultConfig {
-    applicationId = "org.asamping.pro"
+    applicationId = "org.asamping.app"
     minSdk = 26
     targetSdk = 37
     versionCode = 3

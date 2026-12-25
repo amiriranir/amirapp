@@ -7,6 +7,7 @@ require_once __DIR__ . '/helpers.php';
 require_once __DIR__ . '/PasarGuard.php';
 require_once __DIR__ . '/feature43.php';
 require_once __DIR__ . '/unlimited_lib.php';
+require_once __DIR__ . '/free_lib.php';
 
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store, private');
@@ -107,6 +108,47 @@ try {
         mobileOut([
             'ok' => true,
             'app' => mobileFormatVersionInfo(),
+        ]);
+    }
+
+    // Public toggleable free-tier status check
+    if ($action === 'free_status') {
+        if (!mobileRateLimitCheck('free_status', 60, 300)) {
+            mobileOut(['ok' => false, 'error' => 'rate_limited'], 429);
+        }
+        $fs = freeLoadSettings();
+        $count = !empty($fs['enabled']) ? count(freeGetActiveLinks()) : 0;
+        $isActive = !empty($fs['enabled']) && $count > 0;
+        mobileOut([
+            'ok' => true,
+            'enabled' => $isActive,
+            'title' => (string)$fs['title'],
+            'notice' => $isActive ? (string)$fs['notice'] : '',
+            'disabled_msg' => (string)$fs['disabled_msg'],
+            'server_count' => $count,
+        ]);
+    }
+
+    // Public free-tier connection links (only when enabled by admin)
+    if ($action === 'free_connect') {
+        if (!mobileRateLimitCheck('free_connect', 30, 300)) {
+            mobileOut(['ok' => false, 'error' => 'rate_limited'], 429);
+        }
+        $fs = freeLoadSettings();
+        $links = !empty($fs['enabled']) ? freeGetActiveLinks() : [];
+        if (empty($fs['enabled']) || !$links) {
+            mobileOut([
+                'ok' => false,
+                'error' => 'free_disabled',
+                'message' => (string)$fs['disabled_msg'],
+            ], 403);
+        }
+        mobileOut([
+            'ok' => true,
+            'enabled' => true,
+            'title' => (string)$fs['title'],
+            'notice' => (string)$fs['notice'],
+            'links' => $links,
         ]);
     }
 
