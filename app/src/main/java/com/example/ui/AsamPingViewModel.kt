@@ -756,6 +756,19 @@ class AsamPingViewModel(application: Application) : AndroidViewModel(application
                     }
                     pickBestReachableServer()
                 }
+                is ApiResult.Unauthorized -> {
+                    val disabledMsg = res.errorCode?.takeIf { it.isNotBlank() && it != "free_disabled" }
+                        ?: _uiState.value.freeStatus.disabledMessage.ifBlank { _uiState.value.strings.freeUnavailableMsg }
+                    _uiState.update {
+                        it.copy(
+                            isLoadingFree = false,
+                            isFreeMode = false,
+                            freeStatus = it.freeStatus.copy(enabled = false, serverCount = 0),
+                            bannerMessage = disabledMsg,
+                            bannerIsError = false,
+                        )
+                    }
+                }
                 is ApiResult.ServerError -> {
                     val disabledMsg = res.message?.takeIf { it.isNotBlank() }
                         ?: _uiState.value.freeStatus.disabledMessage.ifBlank { _uiState.value.strings.freeUnavailableMsg }

@@ -1,9 +1,9 @@
 {
   "name": "AsamPing",
-  "version": "0.3",
-  "version_code": 3,
-  "build_date": "2026-12-23",
-  "notes": "Smart auto-reconnect, real device management, device renaming, server inbox notifications, deep-link activation, and connection diagnostics",
+  "version": "0.4",
+  "version_code": 4,
+  "build_date": "2026-12-25",
+  "notes": "Toggleable Free Mode from admin panel, Google Play compliant updates, improved notifications dialog, and permanent build stability",
   "download_url": "https://asamping.ir/asamping/Asamping.apk",
   "min_supported_code": 1
 }

@@ -410,7 +410,7 @@ class MainActivity : ComponentActivity() {
                                         onNoticeClick = { viewModel.showNoticeDialog(true) },
                                         onPowerClick = { handlePowerToggle() },
                                         onSelectServerClick = {
-                                            if (state.isAuthenticated || state.isFreeMode) viewModel.navigateTo(AppRoute.DIAGNOSTICS)
+                                            if (state.isAuthenticated) viewModel.navigateTo(AppRoute.DIAGNOSTICS)
                                             else viewModel.navigateTo(AppRoute.ACCESS_SELECTION)
                                         },
                                         onDiagnosticsClick = { viewModel.navigateTo(AppRoute.DIAGNOSTICS) },

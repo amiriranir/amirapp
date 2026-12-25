@@ -301,12 +301,19 @@ fun HomeScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (!state.isAuthenticated) {
+                if (!state.isAuthenticated && !state.isFreeMode) {
                     SurfaceChip(
                         label = if (strings.isRtl) "ورود کد اشتراک" else "Enter code",
                         accent = AsamPurpleBright,
                         onClick = onSelectServerClick,
                         testTag = "home_activate_chip",
+                    )
+                } else if (state.isFreeMode && !state.isAuthenticated) {
+                    SurfaceChip(
+                        label = if (strings.isRtl) "حالت رایگان · ارتقا" else "Free Mode · Upgrade",
+                        accent = AsamCyanFree,
+                        onClick = onSelectServerClick,
+                        testTag = "home_free_mode_chip",
                     )
                 }
 
@@ -529,6 +536,8 @@ fun HomeScreen(
                                     if (strings.isRtl) "اتصال امن فعال است" else "Encrypted Tunnel Active"
                                 state.isAuthenticated ->
                                     if (strings.isRtl) "آماده اتصال" else "Ready to Connect"
+                                state.isFreeMode ->
+                                    if (strings.isRtl) "آماده اتصال (رایگان)" else "Ready to Connect (Free)"
                                 else ->
                                     if (strings.isRtl) "ورود کد اشتراک" else "Enter Access Code"
                             },
@@ -537,7 +546,7 @@ fun HomeScreen(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
-                        if (!state.isAuthenticated && connState != VpnConnectionState.CONNECTED) {
+                        if (!state.isAuthenticated && !state.isFreeMode && connState != VpnConnectionState.CONNECTED) {
                             Text(
                                 text = if (strings.isRtl) "برای شروع، کد دریافتی از سایت را وارد کنید" else "Enter your code from the website",
                                 style = MaterialTheme.typography.bodySmall,
