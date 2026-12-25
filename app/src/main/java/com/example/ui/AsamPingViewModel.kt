@@ -720,13 +720,17 @@ class AsamPingViewModel(application: Application) : AndroidViewModel(application
                 is ApiResult.Success -> {
                     val parsed = VpnConfigParser.parseAll(res.data.links)
                     if (parsed.isEmpty()) {
+                        val msg = if (_uiState.value.strings.isRtl) {
+                            "فرمت کانفیگ رایگان دریافتی از سرور توسط برنامه پشتیبانی نمی‌شود."
+                        } else {
+                            "The free config format returned by the server is not supported."
+                        }
                         _uiState.update {
                             it.copy(
                                 isLoadingFree = false,
                                 isFreeMode = false,
-                                freeStatus = it.freeStatus.copy(enabled = false, serverCount = 0),
-                                bannerMessage = it.strings.freeUnavailableMsg,
-                                bannerIsError = false,
+                                bannerMessage = if (res.data.links.isNotEmpty()) msg else it.strings.freeUnavailableMsg,
+                                bannerIsError = res.data.links.isNotEmpty(),
                             )
                         }
                         return@launch

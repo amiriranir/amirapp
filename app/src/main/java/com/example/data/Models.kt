@@ -31,6 +31,7 @@ enum class TransportType(val raw: String, val label: String) {
     RAW("raw", "RAW"),
     WS("ws", "WebSocket"),
     GRPC("grpc", "gRPC"),
+    XHTTP("xhttp", "XHTTP"),
 }
 
 enum class SecurityType(val raw: String, val label: String) {
@@ -106,6 +107,8 @@ data class ParsedVpnConfig(
     val wsPath: String = "",
     val wsHost: String = "",
     val grpcServiceName: String = "",
+    val xhttpMode: String = "",
+    val xhttpExtra: String = "",
     val security: SecurityType = SecurityType.NONE,
     val sni: String = "",
     val fingerprint: String = "",

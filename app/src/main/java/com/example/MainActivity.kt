@@ -480,9 +480,8 @@ class MainActivity : ComponentActivity() {
                                     isError = state.bannerIsError,
                                     onDismiss = { viewModel.dismissBanner() },
                                     modifier = Modifier
-                                        .align(Alignment.TopCenter)
-                                        .statusBarsPadding()
-                                        .padding(horizontal = 16.dp, vertical = 62.dp),
+                                        .align(Alignment.BottomCenter)
+                                        .padding(horizontal = 16.dp, vertical = 14.dp),
                                 )
                             }
                         }

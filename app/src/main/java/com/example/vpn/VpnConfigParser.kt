@@ -63,6 +63,8 @@ object VpnConfigParser {
             val wsHost = uri.getQueryParameter("host")?.trim().orEmpty()
             val grpcService = uri.getQueryParameter("serviceName")?.trim().orEmpty()
                 .ifEmpty { uri.getQueryParameter("service")?.trim().orEmpty() }
+            val xhttpMode = uri.getQueryParameter("mode")?.trim().orEmpty()
+            val xhttpExtra = uri.getQueryParameter("extra")?.trim().orEmpty()
 
             if (security == SecurityType.REALITY && pbk.isBlank()) {
                 return null
@@ -85,6 +87,8 @@ object VpnConfigParser {
                 wsPath = wsPath,
                 wsHost = wsHost,
                 grpcServiceName = grpcService,
+                xhttpMode = xhttpMode,
+                xhttpExtra = xhttpExtra,
                 security = security,
                 sni = sni,
                 fingerprint = fp,
@@ -145,9 +149,10 @@ object VpnConfigParser {
                 alterId = alterId.coerceAtLeast(0),
                 vmessSecurity = vmessSecurity,
                 transport = transport,
-                wsPath = if (transport == TransportType.WS) path else "",
+                wsPath = if (transport == TransportType.WS || transport == TransportType.XHTTP) path else "",
                 wsHost = host,
                 grpcServiceName = grpcService,
+                xhttpMode = if (transport == TransportType.XHTTP) json.optString("type", "auto").trim() else "",
                 security = security,
                 sni = sni.ifEmpty { host },
                 fingerprint = fp,
@@ -252,6 +257,21 @@ object VpnConfigParser {
                         JSONObject().apply {
                             put("serviceName", config.grpcServiceName)
                             put("multiMode", false)
+                        },
+                    )
+                }
+                TransportType.XHTTP -> {
+                    put(
+                        "xhttpSettings",
+                        JSONObject().apply {
+                            put("path", config.wsPath.ifEmpty { "/" })
+                            if (config.wsHost.isNotBlank()) put("host", config.wsHost)
+                            if (config.xhttpMode.isNotBlank()) put("mode", config.xhttpMode)
+                            if (config.xhttpExtra.isNotBlank()) {
+                                runCatching { JSONObject(config.xhttpExtra) }.getOrNull()?.let {
+                                    put("extra", it)
+                                }
+                            }
                         },
                     )
                 }
@@ -362,6 +382,7 @@ object VpnConfigParser {
         "raw" -> TransportType.RAW
         "ws", "websocket" -> TransportType.WS
         "grpc" -> TransportType.GRPC
+        "xhttp", "splithttp" -> TransportType.XHTTP
         else -> null
     }
 
