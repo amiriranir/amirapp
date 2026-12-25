@@ -1,0 +1,1 @@
+<header class="topbar"><a class="brand" href="index.php"><img src="assets/v3/mark.webp" alt="AsamPing" width="34" height="34"><bdi>AsamPing</bdi></a><nav class="topbar-links" aria-label="منوی اصلی"><a href="index.php#plans">تعرفه‌ها</a><a href="dashboard.php">حساب کاربری</a></nav></header>

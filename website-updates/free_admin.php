@@ -151,6 +151,7 @@ $updatedLabel = $current['updated_at'] > 0
   <header>
     <div class="brand"><div class="mark">F</div><span>بخش رایگان AsamPing</span></div>
     <nav class="nav">
+      <a href="admin.php">پنل مدیریت جدید</a>
       <a href="app_admin.php">مدیریت اپلیکیشن</a>
       <a href="unlimited_admin.php">پلن چندکاربره</a>
       <a href="feature_admin.php">مدیریت امکانات</a>

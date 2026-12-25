@@ -1,0 +1,56 @@
+Options -Indexes
+RewriteEngine On
+# Legacy private URL no longer required; all customers may register and purchase.
+RewriteRule ^shop_697897/?$ index.php [R=302,L,NC]
+# جلوگیری از دسترسی مستقیم به لاگ‌ها و رسیدها
+RewriteRule ^data/ - [F,L]
+<FilesMatch "^(config\.php|README.*|monitor_cron\.php|install\.php|check_pay\.php)$">
+  <IfModule mod_authz_core.c>
+    Require all denied
+  </IfModule>
+  <IfModule !mod_authz_core.c>
+    Order allow,deny
+    Deny from all
+  </IfModule>
+</FilesMatch>
+<IfModule mod_headers.c>
+ Header always set X-Content-Type-Options "nosniff"
+ Header always set Referrer-Policy "strict-origin-when-cross-origin"
+ Header always set X-Frame-Options "SAMEORIGIN"
+</IfModule>
+
+# Protect MiniApp top-up secrets
+<Files "bot_topup_config.php">
+    Require all denied
+</Files>
+
+RewriteRule ^private-captcha/ - [F,L]
+<FilesMatch "(^error_log$|\.sql$|\.log$|^bot_topup_config\.php$)">
+ Require all denied
+</FilesMatch>
+
+<IfModule mod_mime.c>
+ AddType application/vnd.android.package-archive .apk
+</IfModule>
+RewriteCond %{HTTP:Authorization} ^(.+)$
+RewriteRule ^mobile_api\.php$ - [E=HTTP_AUTHORIZATION:%1]
+
+<FilesMatch "^backup[-_]?(cron|lib)\.php$">
+ <IfModule mod_authz_core.c>
+ Require all denied
+ </IfModule>
+ <IfModule !mod_authz_core.c>
+ Order allow,deny
+ Deny from all
+ </IfModule>
+</FilesMatch>
+
+<FilesMatch "\.(part|tmp)$">
+  <IfModule mod_authz_core.c>
+    Require all denied
+  </IfModule>
+  <IfModule !mod_authz_core.c>
+    Order allow,deny
+    Deny from all
+  </IfModule>
+</FilesMatch>

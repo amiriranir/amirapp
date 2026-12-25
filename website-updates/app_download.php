@@ -17,12 +17,18 @@ $appVersion = (string)($appInfo['version'] ?? '0.3');
 $appBuild = (int)($appInfo['version_code'] ?? 3);
 $buildDate = (string)($appInfo['build_date'] ?? '');
 $notes = (string)($appInfo['notes'] ?? '');
-$downloadUrl = (string)($appInfo['download_url'] ?? 'Asamping.apk');
-
-$apkPath = __DIR__ . '/Asamping.apk';
+$downloadUrl = trim((string)($appInfo['download_url'] ?? 'AsamPing.apk'));
+if ($downloadUrl === '') {
+    $downloadUrl = 'AsamPing.apk';
+}
+$apkPath = __DIR__ . '/AsamPing.apk';
 $apkExists = is_file($apkPath);
+if ($apkExists && stripos($downloadUrl, '/Asamping.apk') !== false) {
+    $downloadUrl = str_ireplace('/Asamping.apk', '/AsamPing.apk', $downloadUrl);
+} elseif (strcasecmp($downloadUrl, 'Asamping.apk') === 0) {
+    $downloadUrl = 'AsamPing.apk';
+}
 $apkSizeMb = $apkExists ? round(filesize($apkPath) / 1048576, 1) : 0;
-$apkSha256 = ($apkExists && filesize($apkPath) <= 220 * 1048576) ? (hash_file('sha256', $apkPath) ?: '') : '';
 $downloadAllowed = feature43('app_download');
 ?>
 <!doctype html>
@@ -77,10 +83,6 @@ $downloadAllowed = feature43('app_download');
     background:rgba(147,51,234,.16);border:1px solid rgba(147,51,234,.55);box-shadow:none;color:var(--text);
   }
   .meta{display:flex;justify-content:center;gap:16px;flex-wrap:wrap;margin-top:16px;font-size:12.5px;color:var(--muted)}
-  .sha{
-    direction:ltr;font-family:ui-monospace,monospace;font-size:11px;color:var(--muted);word-break:break-all;
-    background:#0b071e;border:1px solid rgba(147,51,234,.3);border-radius:10px;padding:8px 12px;margin-top:12px;
-  }
   .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px;margin-bottom:18px}
   .card{
     background:rgba(23,17,47,.9);border:1px solid rgba(147,51,234,.4);border-radius:20px;padding:18px;
@@ -113,8 +115,10 @@ $downloadAllowed = feature43('app_download');
     <h1>اپلیکیشن اختصاصی <?=e($appName)?></h1>
     <p>اتصال سریع و پایدار، انتخاب هوشمند کم‌پینگ‌ترین سرور، مدیریت دستگاه‌ها، عیب‌یابی اتصال و فعال‌سازی آسان با کد ۱۶ رقمی یا لینک مستقیم.</p>
     <div class="cta-row">
-      <?php if ($downloadAllowed): ?>
-        <a class="btn" download href="<?=e($downloadUrl)?>">دانلود برنامه اندروید (نسخه <?=e($appVersion)?>)</a>
+      <?php if ($downloadAllowed && $apkExists): ?>
+        <a class="btn" download="AsamPing.apk" href="<?=e($downloadUrl)?>">دانلود برنامه اندروید (نسخه <?=e($appVersion)?>)</a>
+      <?php elseif ($downloadAllowed): ?>
+        <span class="btn btn-outline">فایل برنامه در حال حاضر روی سرور موجود نیست</span>
       <?php else: ?>
         <span class="btn btn-outline">دانلود موقتاً غیرفعال است</span>
       <?php endif ?>
@@ -126,9 +130,6 @@ $downloadAllowed = feature43('app_download');
       <?php if ($apkExists): ?><span>حجم فایل: <bdi><?=e((string)$apkSizeMb)?> MB</bdi></span><?php endif ?>
       <span>اندروید ۸.۰ به بالا</span>
     </div>
-    <?php if ($apkSha256 !== ''): ?>
-      <div class="sha">SHA-256: <?=e($apkSha256)?></div>
-    <?php endif ?>
   </section>
 
   <?php if ($notes !== ''): ?>

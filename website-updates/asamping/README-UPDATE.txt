@@ -1,0 +1,2 @@
+AsamPing 41
+Back up existing files and database. Upload contents of asamping to the existing site directory. Preserve production config.php if it differs. Open support in user or admin panel; tables are created automatically if DB account has CREATE permission. Otherwise import tickets.sql in the existing database. Both tickets.sql and mobile.sql are inside asamping. Import mobile.sql only if mobile tables are missing. No existing tables are dropped. PHP lint and local QR render checked; live database, payments and PasarGuard not tested.

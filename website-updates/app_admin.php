@@ -86,7 +86,7 @@ function apWriteRelease(string $verName, int $verCode, int $minCode, string $not
     $sizeBytes = is_file($apkPath) ? (int)@filesize($apkPath) : 0;
     $hostRaw = preg_replace('/[^a-zA-Z0-9.-]/', '', (string)($_SERVER['HTTP_HOST'] ?? 'asamping.ir'));
     $dirRaw = rtrim(str_replace('\\', '/', dirname((string)($_SERVER['SCRIPT_NAME'] ?? '/asamping/app_admin.php'))), '/');
-    $downloadUrl = 'https://' . ($hostRaw !== '' ? $hostRaw : 'asamping.ir') . $dirRaw . '/Asamping.apk';
+    $downloadUrl = 'https://' . ($hostRaw !== '' ? $hostRaw : 'asamping.ir') . $dirRaw . '/AsamPing.apk';
 
     $payload = [
         'name' => 'AsamPing',
@@ -131,7 +131,7 @@ $uploadMaxBytes = apIniBytes('upload_max_filesize');
 $postMaxBytes = apIniBytes('post_max_size');
 $dirWritable = is_writable(__DIR__);
 $maxApkBytes = 300 * 1024 * 1024;
-$apkPath = __DIR__ . '/Asamping.apk';
+$apkPath = __DIR__ . '/AsamPing.apk';
 
 try {
     $settings = apSettings();
@@ -321,7 +321,7 @@ try {
                 }
                 if (!apReplaceFile($partPath, $apkPath)) {
                     @unlink($partPath);
-                    apJson(false, ['message' => 'جایگزینی فایل Asamping.apk انجام نشد (دسترسی فایل/پوشه را بررسی کنید).'], 500);
+                    apJson(false, ['message' => 'جایگزینی فایل AsamPing.apk انجام نشد (دسترسی فایل/پوشه را بررسی کنید).'], 500);
                 }
                 $payload = apWriteRelease($verName, $verCode, $minCode, $notes, $apkPath);
                 $sizeMb = round((float)$payload['size_bytes'] / 1048576, 2);
@@ -383,13 +383,13 @@ try {
                     throw new RuntimeException('فایل آپلودشده یک APK/ZIP معتبر نیست.');
                 }
 
-                $staging = __DIR__ . '/.Asamping.apk.tmp';
+                $staging = __DIR__ . '/.AsamPing.apk.tmp';
                 if (!@move_uploaded_file($tmpUpload, $staging)) {
                     throw new RuntimeException('امکان ذخیره فایل روی هاست وجود ندارد (دسترسی نوشتن پوشه ' . basename(__DIR__) . ' را بررسی کنید).');
                 }
                 if (!apReplaceFile($staging, $apkPath)) {
                     @unlink($staging);
-                    throw new RuntimeException('جایگزینی فایل Asamping.apk انجام نشد.');
+                    throw new RuntimeException('جایگزینی فایل AsamPing.apk انجام نشد.');
                 }
             }
 
@@ -444,7 +444,7 @@ try {
 
 $verFile = __DIR__ . '/version.json';
 $currentRelease = is_file($verFile) ? (json_decode((string)@file_get_contents($verFile), true) ?: []) : [];
-$apkFile = __DIR__ . '/Asamping.apk';
+$apkFile = __DIR__ . '/AsamPing.apk';
 $apkExists = is_file($apkFile);
 $apkSizeMb = $apkExists ? round((float)@filesize($apkFile) / 1048576, 2) : 0.0;
 $apkUpdated = $apkExists ? (function_exists('toJalali') ? toJalali((int)@filemtime($apkFile)) : gmdate('Y-m-d H:i', (int)@filemtime($apkFile))) : '—';
@@ -587,6 +587,7 @@ try {
   <header>
     <div class="brand"><div class="mark">A</div><span>مدیریت AsamPing</span></div>
     <nav class="nav">
+      <a href="admin.php">پنل مدیریت جدید</a>
       <a href="free_admin.php">بخش رایگان</a>
       <a href="feature_admin.php">مدیریت امکانات</a>
       <a href="messages47.php">پیام‌های داخل اپ</a>
@@ -612,7 +613,7 @@ try {
     <h2>آپلود و انتشار نسخه جدید اپلیکیشن (بروزرسانی داخل اپ)</h2>
     <p>
       نسخه فعلی ثبت‌شده: <b style="color:var(--cyan)" dir="ltr">v<?=e((string)($currentRelease['version'] ?? '0.3'))?> (<?=(int)($currentRelease['version_code'] ?? 3)?>)</b>
-      · فایل <b dir="ltr">Asamping.apk</b>:
+      · فایل <b dir="ltr">AsamPing.apk</b>:
       <?php if ($apkExists): ?>
         <b style="color:var(--ok)"><?=e((string)$apkSizeMb)?> MB</b> (آخرین آپلود: <bdi><?=e($apkUpdated)?></bdi>)
       <?php else: ?>

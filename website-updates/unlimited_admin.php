@@ -255,6 +255,7 @@ try {
   <header>
     <div class="brand"><div class="mark">A</div><span>مدیریت کانفیگ چندکاربره</span></div>
     <nav class="nav">
+      <a href="admin.php">پنل مدیریت جدید</a>
       <a href="free_admin.php">بخش رایگان</a>
       <a href="app_admin.php">مدیریت اپ</a>
       <a href="feature_admin.php">امکانات</a>

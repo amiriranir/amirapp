@@ -1,0 +1,4 @@
+Version 45 incremental release, not completion of all 25 requirements.
+Changes: shared visual CSS, responsive feature administration, authenticated mobile device listing. Existing payment and database logic retained. No new SQL schema required over 44; previous migrations still required. Existing APK is unchanged; separate Android source is not compiled and has no VPN engine. Existing mobile exchange replaces prior device records and does not enforce unlimited seats; do not enable unlimited sales for production until corrected. API token revocation does not revoke remote VPN credentials. No live host or database tests performed.
+Backup cron (hourly; internal 5-hour interval): 0 * * * * /usr/local/bin/php /home/USERNAME/public_html/asamping/backup-cron.php
+Replace USERNAME and verify PHP path. Preserve deployed config.php and database. Do not overwrite live data with packaged data. Test on staging.

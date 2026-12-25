@@ -60,7 +60,7 @@ function mobileFormatVersionInfo(): array {
     if (!is_array($raw)) {
         $raw = [];
     }
-    $apkPath = __DIR__ . '/Asamping.apk';
+    $apkPath = __DIR__ . '/AsamPing.apk';
     $sizeBytes = (int)($raw['size_bytes'] ?? 0);
     if ($sizeBytes <= 0 && is_file($apkPath)) {
         $sizeBytes = (int)@filesize($apkPath);
@@ -69,13 +69,24 @@ function mobileFormatVersionInfo(): array {
     if (strlen($sha256) !== 64) {
         $sha256 = '';
     }
+    $downloadUrl = trim((string)($raw['download_url'] ?? 'https://asamping.ir/asamping/AsamPing.apk'));
+    if ($downloadUrl === '') {
+        $downloadUrl = 'https://asamping.ir/asamping/AsamPing.apk';
+    }
+    if (is_file($apkPath)) {
+        if (stripos($downloadUrl, '/Asamping.apk') !== false) {
+            $downloadUrl = str_ireplace('/Asamping.apk', '/AsamPing.apk', $downloadUrl);
+        } elseif (strcasecmp($downloadUrl, 'Asamping.apk') === 0) {
+            $downloadUrl = 'https://asamping.ir/asamping/AsamPing.apk';
+        }
+    }
     return [
         'name' => (string)($raw['name'] ?? 'AsamPing'),
         'version' => (string)($raw['version'] ?? '0.3'),
         'version_code' => (int)($raw['version_code'] ?? 3),
         'build_date' => (string)($raw['build_date'] ?? ''),
         'notes' => (string)($raw['notes'] ?? ''),
-        'download_url' => (string)($raw['download_url'] ?? 'https://asamping.ir/asamping/Asamping.apk'),
+        'download_url' => $downloadUrl,
         'min_supported_code' => (int)($raw['min_supported_code'] ?? 1),
         'sha256' => $sha256,
         'size_bytes' => $sizeBytes,
