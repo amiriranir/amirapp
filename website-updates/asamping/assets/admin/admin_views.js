@@ -321,12 +321,20 @@
 
   /* ================= 3. WALLET ================= */
   let txState = { q: '', type: 'all', page: 1 };
+  let walletSearchTimer = null;
+  let walletSearchRequest = 0;
   Views.openWalletModal = function (userId, username) {
     const idem = randKey('wallet');
     openModal('عملیات مالی کیف پول' + (username ? ` — ${username}` : ''), `
       <form id="fWallet" class="auth-form">
         <div class="notice info">تمام عملیات‌های مالی با تراکنش اتمیک دیتابیس و جلوگیری از ثبت تکراری انجام می‌شوند.</div>
-        <div class="field"><label>شناسه عددی کاربر (User ID)</label><input name="user_id" type="number" dir="ltr" required value="${esc(userId || '')}"></div>
+        <div class="field wallet-user-field">
+          <label for="walletUserSearch">جستجوی کاربر با نام کاربری، موبایل یا شناسه</label>
+          <input id="walletUserSearch" type="search" autocomplete="off" placeholder="مثلاً ali، 0912... یا ۱۲۳" aria-controls="walletUserResults">
+          <input name="user_id" id="walletUserId" type="hidden" value="">
+          <div id="walletUserResults" class="wallet-user-results hidden" role="listbox" aria-label="نتایج کاربران"></div>
+          <div id="walletUserSelected" class="wallet-user-selected muted" aria-live="polite">ابتدا کاربر را جستجو و انتخاب کنید.</div>
+        </div>
         <div class="form-grid">
           <div class="field"><label>نوع عملیات</label>
             <select name="mode">
@@ -336,23 +344,126 @@
               <option value="refund">بازگشت وجه (Refund)</option>
             </select>
           </div>
-          <div class="field"><label>مبلغ (تومان)</label><input name="amount" type="number" min="1" dir="ltr" required placeholder="50000"></div>
+          <div class="field"><label for="walletAmount">مبلغ (تومان)</label><input id="walletAmount" name="amount" type="number" min="1" max="500000000" step="1" inputmode="numeric" dir="ltr" required placeholder="50000"></div>
         </div>
-        <div class="field"><label>توضیحات (الزامی، در گزارش مالی ثبت می‌شود)</label><input name="description" required maxlength="200" placeholder="مثلاً: واریز کارت‌به‌کارت / اصلاح حساب"></div>
-        <button type="submit" class="btn btn-primary">ثبت امن تراکنش</button>
+        <div class="field"><label for="walletDescription">توضیحات (الزامی، در گزارش مالی ثبت می‌شود)</label><input id="walletDescription" name="description" required maxlength="200" placeholder="مثلاً: واریز کارت‌به‌کارت / اصلاح حساب"></div>
+        <button type="submit" class="btn btn-primary" id="walletSubmit" disabled>ثبت امن تراکنش</button>
       </form>
     `, (body) => {
-      body.querySelector('#fWallet').addEventListener('submit', async (ev) => {
-        ev.preventDefault();
-        const fd = new FormData(ev.target);
+      const form = body.querySelector('#fWallet');
+      const searchInput = body.querySelector('#walletUserSearch');
+      const userIdInput = body.querySelector('#walletUserId');
+      const resultList = body.querySelector('#walletUserResults');
+      const selectedBox = body.querySelector('#walletUserSelected');
+      const submitButton = body.querySelector('#walletSubmit');
+
+      const selectUser = (user) => {
+        userIdInput.value = String(user.id);
+        searchInput.value = `${user.username} (#${user.id})`;
+        selectedBox.className = 'wallet-user-selected';
+        selectedBox.innerHTML = `<strong>${esc(user.username)}</strong><span>شناسه ${esc(user.id)} · موجودی فعلی: <strong>${esc(fmtToman(user.balance))}</strong></span>`;
+        resultList.innerHTML = '';
+        resultList.classList.add('hidden');
+        submitButton.disabled = false;
+      };
+
+      const searchUsers = async (query, preferredId) => {
+        const requestId = ++walletSearchRequest;
+        if (!query.trim()) {
+          resultList.innerHTML = '';
+          resultList.classList.add('hidden');
+          return;
+        }
         try {
+          const data = await api('wallet_user_search', { params: { q: query.trim() } });
+          if (requestId !== walletSearchRequest) return;
+          const users = data.items || [];
+          if (preferredId) {
+            const match = users.find((user) => Number(user.id) === Number(preferredId));
+            if (match) {
+              selectUser(match);
+              return;
+            }
+            resultList.innerHTML = '<div class="wallet-user-empty text-err">کاربر این پروفایل پیدا نشد؛ پنجره را ببندید و دوباره تلاش کنید.</div>';
+            resultList.classList.remove('hidden');
+            return;
+          }
+          resultList.innerHTML = users.length ? users.map((user) => `
+            <button type="button" class="wallet-user-option" role="option" data-wallet-user-id="${Number(user.id)}">
+              <span><strong>${esc(user.username)}</strong><small>${esc(user.mobile || 'بدون شماره')} · شناسه ${esc(user.id)}</small></span>
+              <strong>${esc(fmtToman(user.balance))}</strong>
+            </button>
+          `).join('') : '<div class="wallet-user-empty">کاربری با این مشخصات پیدا نشد.</div>';
+          resultList.classList.remove('hidden');
+          resultList.querySelectorAll('[data-wallet-user-id]').forEach((button) => {
+            button.addEventListener('click', () => {
+              const user = users.find((entry) => Number(entry.id) === Number(button.dataset.walletUserId));
+              if (user) selectUser(user);
+            });
+          });
+        } catch (e) {
+          if (requestId !== walletSearchRequest) return;
+          resultList.innerHTML = `<div class="wallet-user-empty text-err">${esc(e.message)}</div>`;
+          resultList.classList.remove('hidden');
+        }
+      };
+
+      searchInput.addEventListener('input', () => {
+        walletSearchRequest++;
+        userIdInput.value = '';
+        selectedBox.className = 'wallet-user-selected muted';
+        selectedBox.textContent = 'از فهرست نتایج، یک کاربر را انتخاب کنید.';
+        submitButton.disabled = true;
+        clearTimeout(walletSearchTimer);
+        const query = searchInput.value;
+        walletSearchTimer = setTimeout(() => searchUsers(query), 250);
+      });
+      searchInput.addEventListener('keydown', (ev) => {
+        if (ev.key === 'Escape') resultList.classList.add('hidden');
+        if (ev.key === 'Enter' && !resultList.classList.contains('hidden')) {
+          const first = resultList.querySelector('[data-wallet-user-id]');
+          if (first) {
+            ev.preventDefault();
+            first.click();
+          }
+        }
+      });
+      searchInput.addEventListener('blur', () => {
+        setTimeout(() => resultList.classList.add('hidden'), 120);
+      });
+
+      if (userId) {
+        searchInput.value = username ? `${username} (#${userId})` : String(userId);
+        selectedBox.textContent = 'در حال دریافت موجودی فعلی کاربر...';
+        submitButton.disabled = true;
+        searchUsers(String(userId), userId);
+      }
+
+      form.addEventListener('submit', async (ev) => {
+        ev.preventDefault();
+        if (!userIdInput.value) {
+          toast('ابتدا کاربر را از نتایج جستجو انتخاب کنید.', 'err');
+          searchInput.focus();
+          return;
+        }
+        const fd = new FormData(ev.target);
+        submitButton.disabled = true;
+        submitButton.textContent = 'در حال ثبت تراکنش...';
+        try {
+          const targetUserId = Number(userIdInput.value);
           const r = await api('wallet_adjust', { method: 'POST', body: {
             user_id: Number(fd.get('user_id')), mode: fd.get('mode'), amount: Number(fd.get('amount')), description: fd.get('description'), idempotency_key: idem,
           }});
           closeModal();
           toast(r.message);
-          if (window.AP.state.route === 'wallet' || window.AP.state.route === 'dashboard') navigate(window.AP.state.route);
-        } catch (e) { toast(e.message, 'err'); }
+          if (userId) Views.openUserProfile(targetUserId);
+          else if (window.AP.state.route === 'wallet' || window.AP.state.route === 'dashboard') navigate(window.AP.state.route);
+          else if (window.AP.state.route === 'users') navigate('users');
+        } catch (e) {
+          toast(e.message, 'err');
+          submitButton.disabled = false;
+          submitButton.textContent = 'ثبت امن تراکنش';
+        }
       });
     });
   };

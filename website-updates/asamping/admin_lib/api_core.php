@@ -453,16 +453,51 @@ function apHandleCoreAction(string $action, string $method, array $b, array $adm
         }
 
         /* ---------- Wallet ---------- */
+        case 'wallet_user_search': {
+            apRequirePerm('wallet');
+            $q = trim((string)($b['q'] ?? ''));
+            if ($q === '' || mb_strlen($q) > 80) {
+                apJson(true, ['items' => []]);
+                return true;
+            }
+            $like = '%' . $q . '%';
+            $sql = 'SELECT id, username, mobile, balance FROM users WHERE username LIKE ? OR mobile LIKE ?';
+            $args = [$like, $like];
+            if (ctype_digit($q)) {
+                $sql .= ' OR id = ?';
+                $args[] = (int)$q;
+            }
+            $sql .= ' ORDER BY CASE WHEN username = ? THEN 0 ELSE 1 END, id DESC LIMIT 10';
+            $args[] = $q;
+            $st = $pdo->prepare($sql);
+            $st->execute($args);
+            apJson(true, ['items' => $st->fetchAll()]);
+            return true;
+        }
+
         case 'wallet_adjust': {
             apRequirePerm('wallet');
-            $uid = (int)($b['user_id'] ?? 0);
-            $amount = abs((int)($b['amount'] ?? 0));
             $mode = (string)($b['mode'] ?? 'charge');
+            $typeMap = ['charge' => 'charge', 'deduct' => 'deduct', 'promo' => 'promo', 'refund' => 'refund'];
+            if ($method !== 'POST') {
+                apJson(false, ['error' => 'method_not_allowed', 'message' => 'متد نامعتبر است.'], 405);
+                return true;
+            }
+            if (!isset($typeMap[$mode])) {
+                throw new InvalidArgumentException('نوع عملیات کیف پول نامعتبر است.');
+            }
+            $uid = filter_var($b['user_id'] ?? null, FILTER_VALIDATE_INT);
+            $amount = filter_var($b['amount'] ?? null, FILTER_VALIDATE_INT);
+            if ($uid === false || $uid === null || $uid <= 0) {
+                throw new InvalidArgumentException('شناسه کاربر نامعتبر است.');
+            }
+            if ($amount === false || $amount === null || $amount < 1 || $amount > 500000000) {
+                throw new InvalidArgumentException('مبلغ باید عدد صحیحی بین ۱ تا ۵۰۰٬۰۰۰٬۰۰۰ تومان باشد.');
+            }
             $desc = (string)($b['description'] ?? '');
             $idem = (string)($b['idempotency_key'] ?? '');
-            $signed = in_array($mode, ['deduct'], true) ? -$amount : $amount;
-            $typeMap = ['charge' => 'charge', 'deduct' => 'deduct', 'promo' => 'promo', 'refund' => 'refund'];
-            $res = apWalletAdjust($uid, $signed, $typeMap[$mode] ?? 'admin_adjust', $desc, $idem, $actor);
+            $signed = $mode === 'deduct' ? -$amount : $amount;
+            $res = apWalletAdjust($uid, $signed, $typeMap[$mode], $desc, $idem, $actor);
             apJson(true, array_merge($res, ['message' => !empty($res['duplicate']) ? $res['message'] : 'تراکنش کیف پول با موفقیت ثبت شد.']));
             return true;
         }
