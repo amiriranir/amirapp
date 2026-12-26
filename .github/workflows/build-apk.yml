@@ -63,7 +63,8 @@ jobs:
             exit 1
           fi
           printf "%s" "$KEYSTORE_BASE64" | tr -d '\r\n ' | base64 -d > "$KEYSTORE_PATH"
-          keytool -list -keystore "$KEYSTORE_PATH" -storepass:env STORE_PASSWORD -alias upload > /dev/null
+          echo "BYTES=$(wc -c < "$KEYSTORE_PATH")"
+          keytool -list -keystore "$KEYSTORE_PATH" -storepass:env STORE_PASSWORD -alias upload
           echo "Release keystore verified (alias: upload)."
 
       - name: Ensure AndroidLibXrayLite (libv2ray.aar)
