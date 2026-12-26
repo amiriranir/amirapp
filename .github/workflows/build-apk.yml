@@ -64,6 +64,9 @@ jobs:
           fi
           printf "%s" "$KEYSTORE_BASE64" | tr -d '\r\n ' | base64 -d > "$KEYSTORE_PATH"
           echo "BYTES=$(wc -c < "$KEYSTORE_PATH")"
+          echo "SHA256=$(sha256sum "$KEYSTORE_PATH" | awk '{print $1}')"
+          echo "STORE_PASS_LEN=${#STORE_PASSWORD}"
+          echo "KEY_PASS_LEN=${#KEY_PASSWORD}"
           keytool -list -keystore "$KEYSTORE_PATH" -storepass:env STORE_PASSWORD -alias upload
           echo "Release keystore verified (alias: upload)."
 
