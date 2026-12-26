@@ -17,7 +17,7 @@ $admin = apCurrentAdmin();
   <meta name="robots" content="noindex,nofollow">
   <meta name="csrf-token" content="<?= e($csrf) ?>">
   <title>ASAM PING | پنل مدیریت حرفه‌ای VPN</title>
-  <link rel="stylesheet" href="assets/admin/admin.css?v=1">
+  <link rel="stylesheet" href="assets/admin/admin.css?v=2">
 </head>
 <body class="ap-body" data-authenticated="<?= $admin ? '1' : '0' ?>">
 
@@ -206,7 +206,7 @@ $admin = apCurrentAdmin();
 </div>
 
 <script src="qr-local.js"></script>
-<script src="assets/admin/admin.js?v=1"></script>
-<script src="assets/admin/admin_views.js?v=1"></script>
+<script src="assets/admin/admin.js?v=2"></script>
+<script src="assets/admin/admin_views.js?v=2"></script>
 </body>
 </html>

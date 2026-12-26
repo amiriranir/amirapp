@@ -63,13 +63,38 @@ if (isAdmin() && $_SERVER['REQUEST_METHOD'] === 'POST') {
     }
     if ($action === 'manual_charge') {
         $username = trim((string)($_POST['username'] ?? ''));
-        $amount = (int)($_POST['amount'] ?? 0);
-        if ($username === '' || $amount <= 0) $error = 'نام کاربری و مبلغ معتبر وارد کنید.';
-        elseif (!findUserByUsername($username)) $error = 'کاربر یافت نشد.';
+        $amount = filter_var($_POST['amount'] ?? null, FILTER_VALIDATE_INT);
+        if ($username === '' || $amount === false || $amount < 1000 || $amount > 500000000) {
+            $error = 'نام کاربری و مبلغ صحیح بین ۱٬۰۰۰ تا ۵۰۰٬۰۰۰٬۰۰۰ تومان وارد کنید.';
+        }
         else {
-            addBalance($username, $amount);
-            addTransaction($username, 'charge', $amount, 'شارژ دستی توسط ادمین');
-            $message = number_format($amount) . " تومان به {$username} اضافه شد.";
+            $pdo = db();
+            try {
+                $pdo->beginTransaction();
+                $st = $pdo->prepare('SELECT id, balance FROM users WHERE username = ? FOR UPDATE');
+                $st->execute([$username]);
+                $user = $st->fetch();
+                if (!$user) {
+                    throw new RuntimeException('کاربر یافت نشد.');
+                }
+                $oldBalance = (int)$user['balance'];
+                if ($oldBalance + $amount > 2000000000) {
+                    throw new RuntimeException('موجودی نهایی از سقف مجاز بیشتر می‌شود.');
+                }
+                $pdo->prepare('UPDATE users SET balance = balance + ? WHERE id = ?')
+                    ->execute([$amount, (int)$user['id']]);
+                $code = 'TX' . date('ymdHis') . strtoupper(bin2hex(random_bytes(3)));
+                $pdo->prepare(
+                    'INSERT INTO transactions (tx_code, user_id, type, amount, description, created_at)
+                     VALUES (?, ?, ?, ?, ?, NOW())'
+                )->execute([$code, (int)$user['id'], 'charge', $amount, 'شارژ دستی توسط ادمین']);
+                $pdo->commit();
+                $message = number_format($amount) . " تومان به {$username} اضافه شد.";
+            } catch (Throwable $ex) {
+                if ($pdo->inTransaction()) $pdo->rollBack();
+                $error = $ex instanceof RuntimeException ? $ex->getMessage() : 'ثبت شارژ انجام نشد؛ هیچ تغییری در موجودی اعمال نشد.';
+                if (!($ex instanceof RuntimeException)) error_log('[amir.php manual_charge] ' . $ex->getMessage());
+            }
         }
         $tab = 'users';
     }
@@ -556,10 +581,11 @@ if (isAdmin()) {
         <h2>شارژ دستی</h2>
         <form method="post" class="form-row">
           <input type="hidden" name="action" value="manual_charge">
-          <div><label>نام کاربری</label><input type="text" name="username" required></div>
-          <div><label>مبلغ</label><input type="number" name="amount" min="1000" step="1000" required></div>
+          <div><label for="manualChargeUsername">نام کاربری</label><input id="manualChargeUsername" type="text" name="username" autocomplete="username" required></div>
+          <div><label for="manualChargeAmount">مبلغ (تومان)</label><input id="manualChargeAmount" type="number" name="amount" min="1000" max="500000000" step="1000" inputmode="numeric" required></div>
           <button class="btn btn-primary" type="submit">افزودن موجودی</button>
         </form>
+        <p class="muted">افزایش موجودی و ثبت در تاریخچه مالی با هم انجام می‌شوند؛ در صورت خطا هیچ‌کدام ثبت نخواهد شد.</p>
       </div>
       <div class="section">
         <h2>لیست کاربران (<?= count($users) ?>)</h2>
